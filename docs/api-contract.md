@@ -300,13 +300,13 @@ PRD §7.4 定义了 E1001–E7002 共 16 条业务错误码（原型与功能清
 |---|---|---|
 | HTTP 服务 | **不存在**，只有 Python 库 + CLI | `brandvault_api/`（FastAPI + schemas + 6 个路由） |
 | `task_id` 与任务表 | **不存在**，无任何 task 概念 | 任务表（task_id / asset_uid / status / error_code / retryable / 时间戳） |
-| 异步执行 | **不存在**，`IngestPipeline.run()` 是同步跑完 7 阶段 | 入队（Redis Stream）+ Worker 消费 + 状态回写 |
+| 异步执行 | **不存在**，`IngestPipeline.run()` 是同步跑完 7 阶段 | 入队（Celery + Redis，见 ADR-001 修订）+ Worker 消费 + 状态回写 |
 | 对象存储读取 | **不存在**，`Asset.path` 是本地路径 | 按 object_key 拉取到任务级临时目录（只读挂载） |
 | OpenAPI | **不存在** | FastAPI 自动导出，12/11 冻结 |
 
 **结论 `[I]`**：12/6 的第一优先级不是「把 CLI 包一层」，而是**补任务表 + 队列 + Worker**。只包 HTTP 会让 `POST /ai/assets/ingest` 变成一个同步阻塞 30 秒以上的接口，直接违反 §0 原则 2，也会在 12/12 联调当天把 Web 进程拖死。
 
-**最小可联调路径（12/6–12/9）`[I]`**：先用**进程内线程池 + SQLite 任务表**跑通异步语义（`task_id` 立即返回、状态可查），W2 上云时再把执行器换成 Redis Stream + 独立 Worker。**接口形态不变**，前端无感。
+**最小可联调路径（12/6–12/9）`[I]`**：先用**进程内线程池 + SQLite 任务表**跑通异步语义（`task_id` 立即返回、状态可查），上云时再把执行器换成 Celery Worker（ADR-001 修订，待陈彬确认）。**接口形态不变**，前端无感。
 
 ---
 
