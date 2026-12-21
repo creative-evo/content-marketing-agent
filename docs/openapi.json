@@ -281,6 +281,211 @@
         "title": "AudioTrackIn",
         "type": "object"
       },
+      "BatchOut": {
+        "properties": {
+          "batch_id": {
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "deduplicated": {
+            "default": false,
+            "title": "Deduplicated",
+            "type": "boolean"
+          },
+          "diversity": {
+            "$ref": "#/components/schemas/Diversity"
+          },
+          "generated": {
+            "title": "Generated",
+            "type": "integer"
+          },
+          "pool_sizes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "每个槽位实际可用的候选画面数",
+            "title": "Pool Sizes",
+            "type": "object"
+          },
+          "rejected_candidates": {
+            "description": "被排除的候选（无授权、渠道不符、未解析完成……），便于补素材",
+            "items": {
+              "$ref": "#/components/schemas/RejectedCandidate"
+            },
+            "title": "Rejected Candidates",
+            "type": "array"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "requested": {
+            "title": "Requested",
+            "type": "integer"
+          },
+          "shortfall_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shortfall Reason"
+          },
+          "status_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Status Counts",
+            "type": "object"
+          },
+          "variants": {
+            "items": {
+              "$ref": "#/components/schemas/VariantOut"
+            },
+            "title": "Variants",
+            "type": "array"
+          }
+        },
+        "required": [
+          "batch_id",
+          "brand_id",
+          "request_id",
+          "requested",
+          "generated",
+          "pool_sizes",
+          "diversity",
+          "variants",
+          "created_at"
+        ],
+        "title": "BatchOut",
+        "type": "object"
+      },
+      "BatchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "ai_label": {
+            "$ref": "#/components/schemas/AiLabelIn"
+          },
+          "audio_options": {
+            "description": "候选音轨方案（每套 ≤3 条音轨，方案之间不能重复），每条变体选一套；空 = 不叠音轨。[[]] 可作为「不叠音轨」这一选项参与组合",
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/AudioTrackIn"
+              },
+              "maxItems": 3,
+              "type": "array"
+            },
+            "maxItems": 10,
+            "title": "Audio Options",
+            "type": "array"
+          },
+          "brand_id": {
+            "minLength": 1,
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "burn_captions": {
+            "default": true,
+            "title": "Burn Captions",
+            "type": "boolean"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "fps": {
+            "default": 30,
+            "maximum": 60.0,
+            "minimum": 15.0,
+            "title": "Fps",
+            "type": "integer"
+          },
+          "keep_original_audio": {
+            "default": true,
+            "title": "Keep Original Audio",
+            "type": "boolean"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "幂等键。同品牌同键重复提交返回同一批次（失败的变体会被重试）；同键不同内容 → 409",
+            "title": "Request Id"
+          },
+          "resolution": {
+            "default": "1080x1920",
+            "title": "Resolution",
+            "type": "string"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "组合挑选的随机种子；默认由请求内容派生，同请求结果可复现",
+            "title": "Seed"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/SlotIn"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Slots",
+            "type": "array"
+          },
+          "variant_count": {
+            "default": 10,
+            "description": "想要几条变体。组合不够时少出并在 shortfall_reason 里说明，不会出重复的",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Variant Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "brand_id",
+          "slots"
+        ],
+        "title": "BatchRequest",
+        "type": "object"
+      },
       "BrandProfile": {
         "additionalProperties": false,
         "properties": {
@@ -356,6 +561,60 @@
           "name"
         ],
         "title": "BrandProfile",
+        "type": "object"
+      },
+      "CandidateClipIn": {
+        "additionalProperties": false,
+        "description": "槽位的一个候选画面：``chunk_id``，或 ``asset_uid`` + 可选区间（与 /ai/edits 的 clip 同义）。",
+        "properties": {
+          "asset_uid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Uid"
+          },
+          "chunk_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunk Id"
+          },
+          "end_ts": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Ts"
+          },
+          "start_ts": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Ts"
+          }
+        },
+        "title": "CandidateClipIn",
         "type": "object"
       },
       "ChunkOut": {
@@ -491,6 +750,40 @@
           "violations"
         ],
         "title": "ComplianceCheckResponse",
+        "type": "object"
+      },
+      "Diversity": {
+        "properties": {
+          "max_shot_overlap": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "任意两条变体所用画面集合的最大 Jaccard 重合度（0–1，越低越不像，平台查重越安全）",
+            "title": "Max Shot Overlap"
+          },
+          "min_pairwise_distance": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "任意两条变体之间不同的因子数的最小值（换镜头记 2、换文案 / 音轨各记 1）；只有 1 条时为 null",
+            "title": "Min Pairwise Distance"
+          }
+        },
+        "required": [
+          "min_pairwise_distance",
+          "max_shot_overlap"
+        ],
+        "title": "Diversity",
         "type": "object"
       },
       "EditAccepted": {
@@ -1181,6 +1474,29 @@
         "title": "LogoRules",
         "type": "object"
       },
+      "RejectedCandidate": {
+        "properties": {
+          "clip_key": {
+            "title": "Clip Key",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "slot": {
+            "title": "Slot",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot",
+          "clip_key",
+          "reason"
+        ],
+        "title": "RejectedCandidate",
+        "type": "object"
+      },
       "SearchHit": {
         "properties": {
           "asset_uid": {
@@ -1383,6 +1699,117 @@
           "hits"
         ],
         "title": "SearchResponse",
+        "type": "object"
+      },
+      "SlotChoice": {
+        "properties": {
+          "candidate_rank": {
+            "description": "该候选在调用方 candidates 列表里的下标，或在检索结果画面类命中里的名次（0 起）；被预检排除的候选也占名次，所以可能不从 0 开始。归因以 clip_key 为准",
+            "title": "Candidate Rank",
+            "type": "integer"
+          },
+          "caption_index": {
+            "title": "Caption Index",
+            "type": "integer"
+          },
+          "clip_key": {
+            "description": "chunk_id，或 asset_uid@起-止",
+            "title": "Clip Key",
+            "type": "string"
+          },
+          "slot": {
+            "title": "Slot",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot",
+          "candidate_rank",
+          "clip_key",
+          "caption_index"
+        ],
+        "title": "SlotChoice",
+        "type": "object"
+      },
+      "SlotIn": {
+        "additionalProperties": false,
+        "description": "时间线上的一个位置。候选画面二选一：``query``（服务端检索前 ``max_candidates`` 个可用镜头）或 ``candidates``。",
+        "properties": {
+          "candidates": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CandidateClipIn"
+                },
+                "maxItems": 20,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidates"
+          },
+          "captions": {
+            "description": "候选字幕（口播文案），每条变体选一句；[\"\"] 表示本槽位无字幕",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Captions",
+            "type": "array"
+          },
+          "duration_sec": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 60.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Sec"
+          },
+          "max_candidates": {
+            "default": 5,
+            "description": "query 方式最多取几个候选镜头",
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Max Candidates",
+            "type": "integer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "槽位名，如 hook / product / store；默认 slot_<序号>",
+            "title": "Name"
+          },
+          "query": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query"
+          }
+        },
+        "title": "SlotIn",
         "type": "object"
       },
       "StageInfo": {
@@ -1654,6 +2081,125 @@
           "matched_by"
         ],
         "title": "TimelineItem",
+        "type": "object"
+      },
+      "VariantFactors": {
+        "properties": {
+          "audio_option": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "用了第几套音轨；没有 audio_options 时为 null",
+            "title": "Audio Option"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/SlotChoice"
+            },
+            "title": "Slots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "slots",
+          "audio_option"
+        ],
+        "title": "VariantFactors",
+        "type": "object"
+      },
+      "VariantOut": {
+        "properties": {
+          "edit_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "对应的 /ai/edits 任务；提交失败时为 null",
+            "title": "Edit Id"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "factors": {
+            "$ref": "#/components/schemas/VariantFactors"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EditOutput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress"
+          },
+          "request_id": {
+            "description": "该变体在 /ai/edits 的幂等键",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EditStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "为 null 表示尚未提交（status_counts 里记为 unsubmitted），同 request_id 重提即可"
+          }
+        },
+        "required": [
+          "index",
+          "edit_id",
+          "request_id",
+          "factors"
+        ],
+        "title": "VariantOut",
         "type": "object"
       },
       "Violation": {
@@ -2032,6 +2578,173 @@
           }
         ],
         "summary": "单次合规检查（违规是 200 + violations，不是错误）"
+      }
+    },
+    "/ai/edit-batches": {
+      "post": {
+        "operationId": "submit_batch_ai_edit_batches_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5001 请求体校验失败 / 总时长超限 / URL 不在白名单"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5008 令牌缺失或错误"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5002 品牌 / 素材 / 镜头 / 剪辑任务不存在"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5003 request_id 已用于另一份不同的批量请求"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5010 某槽位没有可用候选 / 文案命中禁用词 / 音轨方案不可用"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5007 内部错误（可重试）"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "批量变体出片：一份需求出 N 条差异最大的剪辑，每条带 A/B 因子标签"
+      }
+    },
+    "/ai/edit-batches/{batch_id}": {
+      "get": {
+        "operationId": "get_batch_ai_edit_batches__batch_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "title": "Batch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5001 请求体校验失败 / 总时长超限 / URL 不在白名单"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5008 令牌缺失或错误"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5002 品牌 / 素材 / 镜头 / 剪辑任务不存在"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5007 内部错误（可重试）"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "查询批次：每条变体的状态、产物与因子"
       }
     },
     "/ai/edits": {

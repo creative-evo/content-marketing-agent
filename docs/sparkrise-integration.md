@@ -5,7 +5,7 @@
 
 ## 0. 一句话
 
-sparkrise 现在缺的三块由本服务提供：**镜头级入库**（切镜头 + 转写 + 多模态向量）、**检索**（`AS-15` 目前 503）、**剪辑出片**（实拍混剪；`production.render` 现在只能把图片拼成幻灯片）。视频剪辑是我们自己做的（ffmpeg 渲染），**不调外部剪辑接口**；需要 AI 生成画面的镜头以后再接万相 / Seedance。
+sparkrise 现在缺的几块由本服务提供：**镜头级入库**（切镜头 + 转写 + 多模态向量）、**检索**（`AS-15` 目前 503）、**剪辑出片**（实拍混剪；`production.render` 现在只能把图片拼成幻灯片）、**批量变体出片**（一份需求出 N 条可做 A/B 的版本，§4.5）。视频剪辑是我们自己做的（ffmpeg 渲染），**不调外部剪辑接口**；需要 AI 生成画面的镜头以后再接万相 / Seedance。
 
 ## 1. 通用约定
 
@@ -148,6 +148,54 @@ async def render_via_brandvault(*, task_id, tenant_id, stage, source_snapshot, p
 ```
 
 `request_id` 用 sparkrise 的 `task_id`：worker 重试、进程重启后重新调用，拿到的都是同一个剪辑任务，不会重复渲染。
+
+## 4.5 批量变体出片 `POST /ai/edit-batches`（12/21 新增）
+
+一份需求出 N 条**彼此差异最大**的成片，每条带因子标签，投放后按因子做 A/B（哪个开头、哪句文案、哪套配乐跑赢）。适合「一个选题铺多条」「同一产品多版本投流」。
+
+```http
+POST /ai/edit-batches                 # 202；候选预检 + 组合挑选同步完成，各变体异步渲染
+{
+  "brand_id": "nod_xxx",
+  "request_id": "<sparkrise 批次 ID>",             // 幂等：同键重提 = 返回同一批次，失败的变体重试
+  "variant_count": 20,                             // ≤100；组合不够就少出，不出重复
+  "slots": [
+    {"name": "hook", "query": "清晨门店 开门", "max_candidates": 5, "duration_sec": 2,
+     "captions": ["早上 8 点的第一杯", "这家店我连喝三年"]},
+    {"name": "product", "duration_sec": 3, "captions": ["现磨现做"],
+     "candidates": [{"chunk_id": "chk_..."}, {"asset_uid": "ast_...", "start_ts": 3, "end_ts": 6}]},
+    {"name": "cta", "query": "门店外景 招牌", "max_candidates": 3, "duration_sec": 2,
+     "captions": ["地址在评论区", "今天第二杯半价"]}
+  ],
+  "audio_options": [[{"asset_uid": "ast_<bgm1>", "role": "bgm"}], [{"asset_uid": "ast_<bgm2>", "role": "bgm"}]],
+  "resolution": "1080x1920", "channel": "douyin"
+}
+→ 202 {
+  "batch_id": "bat_...", "requested": 20, "generated": 20, "shortfall_reason": null,
+  "pool_sizes": {"hook": 5, "product": 2, "cta": 3},
+  "rejected_candidates": [{"slot": "hook", "clip_key": "chk_...", "reason": "素材 ... 授权不可用于出片（LICENSE_MISSING）"}],
+  "diversity": {"min_pairwise_distance": 3, "max_shot_overlap": 0.5},
+  "status_counts": {"queued": 20},
+  "variants": [{"index": 0, "edit_id": "edt_...", "request_id": "<批次ID>#v000",
+                "factors": {"slots": [{"slot": "hook", "candidate_rank": 0, "clip_key": "chk_...", "caption_index": 0}, ...],
+                            "audio_option": 0},
+                "status": "queued"}, ...]
+}
+
+GET /ai/edit-batches/{batch_id}       # 每条变体的 status / progress / output，及 status_counts
+```
+
+- 每条变体就是一个普通 `/ai/edits` 任务（`edit_id`），查询、下载、出片凭证都照旧。
+- **第 0 条是基准**：在「同一条变体内画面不重复、总时长 ≤180 秒」的约束下，排名之和最小的组合（通常就是每个槽位的第一候选 + 第一句文案）。其余变体按「与已选变体差异最大」挑（换画面记 2 分，换文案、换音轨各记 1 分）。同请求结果可复现（`seed` 可指定）。
+- **按实际画面判重**：同一画面的不同写法（图片带不带区间、截短后相同的视频区间、`chunk_id` 与 `asset_uid`+区间指向同一段）算同一个候选，后出现的进 `rejected_candidates`（原因「与候选 X 实际画面相同」）；同一条变体里同一素材的视频区间不能重叠。
+- `candidate_rank` 是该候选在你给的 `candidates` 列表里的下标，或在检索画面命中里的名次；被排除的候选也占名次。**归因以 `clip_key` 为准**。
+- `audio_options` 每套 ≤3 条音轨，方案之间不能重复（否则 400）。
+- 变体 `status` 为 null（`status_counts` 里的 `unsubmitted`）表示还没提交成功，同 `request_id` 重提即可；提交失败的原因在 `error_code` / `error_message`。
+- 提交是同步挑组合：20 槽位 × 20 候选 × 100 条约 1–2 秒（主要是候选预检和组合挑选），请把调用超时设到 30 秒以上。
+- `GET /ai/edit-batches/{id}` 与 `/ai/edits/{id}` 一样只靠服务令牌 + 不可猜的 ID，不再校验品牌；品牌隔离由 sparkrise 侧按自己的记录保证。
+- 候选先按 `/ai/edits` 同一套规则预检（品牌、授权、渠道、解析状态），不合格的放进 `rejected_candidates` 并说明原因，便于补素材；某槽位一个可用候选都没有 → 422 `E5010`。
+- 文案命中品牌禁用词 → 整批 422 `E5010`（单条 `/ai/edits` 的 `caption` 也一样拦）。音轨方案不合法 → 整批拒绝，`message` 写明第几套。
+- 数据回流时把 `factors` 和平台指标一起存，就能回答「哪个开头完播率高」。
 
 ## 5. 我们这边的配置（环境变量）
 

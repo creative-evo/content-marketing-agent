@@ -7,8 +7,10 @@ from typing import Callable
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, RedirectResponse
 
+from . import batch_schemas as bs
 from . import edit_schemas as es
 from . import schemas
+from .batches import batch_service
 from .edits import edit_service
 
 _ERR = {
@@ -32,6 +34,22 @@ def register(app: FastAPI, svc: Callable, deps: list) -> None:
     )
     def submit_edit(body: es.EditRequest) -> es.EditAccepted:
         return edit_service(svc()).submit(body)
+
+    @app.post(
+        "/ai/edit-batches", status_code=202, response_model=bs.BatchOut, dependencies=deps,
+        responses={**_ERR,
+                   409: {"model": schemas.ErrorBody, "description": "E5003 request_id 已用于另一份不同的批量请求"},
+                   422: {"model": schemas.ErrorBody,
+                         "description": "E5010 某槽位没有可用候选 / 文案命中禁用词 / 音轨方案不可用"}},
+        summary="批量变体出片：一份需求出 N 条差异最大的剪辑，每条带 A/B 因子标签",
+    )
+    def submit_batch(body: bs.BatchRequest) -> bs.BatchOut:
+        return batch_service(svc()).submit(body)
+
+    @app.get("/ai/edit-batches/{batch_id}", response_model=bs.BatchOut, dependencies=deps, responses=_ERR,
+             summary="查询批次：每条变体的状态、产物与因子")
+    def get_batch(batch_id: str) -> bs.BatchOut:
+        return batch_service(svc()).get(batch_id)
 
     @app.get("/ai/edits/{edit_id}", response_model=es.EditOut, dependencies=deps, responses=_ERR,
              summary="查询剪辑任务：进度、时间线、产物、出片凭证")

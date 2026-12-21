@@ -16,6 +16,16 @@ MAX_TOTAL_SEC = 180.0
 MIN_CLIP_SEC = 0.3
 
 
+def check_resolution(v: str) -> str:
+    m = re.fullmatch(r"(\d{3,4})x(\d{3,4})", v)
+    if not m:
+        raise ValueError("resolution 形如 1080x1920")
+    w, h = int(m.group(1)), int(m.group(2))
+    if not (240 <= w <= 3840 and 240 <= h <= 3840) or w % 2 or h % 2:
+        raise ValueError("resolution 宽高须为 240–3840 之间的偶数")
+    return v
+
+
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -110,13 +120,7 @@ class EditRequest(_Strict):
     @field_validator("resolution")
     @classmethod
     def _check_resolution(cls, v: str) -> str:
-        m = re.fullmatch(r"(\d{3,4})x(\d{3,4})", v)
-        if not m:
-            raise ValueError("resolution 形如 1080x1920")
-        w, h = int(m.group(1)), int(m.group(2))
-        if not (240 <= w <= 3840 and 240 <= h <= 3840) or w % 2 or h % 2:
-            raise ValueError("resolution 宽高须为 240–3840 之间的偶数")
-        return v
+        return check_resolution(v)
 
 
 class TimelineItem(BaseModel):

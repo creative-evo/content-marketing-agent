@@ -26,7 +26,7 @@ import uuid
 from contextlib import closing
 from typing import Any, Callable
 
-from brandvault import check_license, sha256_file
+from brandvault import check_banned_words, check_license, sha256_file
 
 from . import __version__, errors, schemas, sources
 from . import edit_schemas as es
@@ -234,10 +234,15 @@ class EditService:
         used: set[str] = set()
         t = 0.0
         with self.svc._store() as s:  # noqa: SLF001
-            if s.get_brand(req.brand_id) is None:
+            brand = s.get_brand(req.brand_id)
+            if brand is None:
                 raise errors.not_found(f"品牌不存在：{req.brand_id}")
             for i, c in enumerate(req.clips):
                 n = i + 1
+                hits = check_banned_words(c.caption, brand)  # 字幕会烧进画面，禁用词必须在出片前拦住
+                if hits:
+                    words = "、".join(sorted({v.detail["word"] for v in hits}))
+                    raise errors.not_usable(f"片段 {n}：字幕命中品牌禁用词（{words}）")
                 chunk_id, score = c.chunk_id, None
                 if c.query:
                     hit = self._pick_by_query(req, c.query, day, used)
