@@ -4,6 +4,25 @@
 > 接口字段以 AI 仓库 `docs/openapi.json` 为准，调用细节见同目录 [`sparkrise-integration.md`](./sparkrise-integration.md)。
 > 本文只写「SparkRise 侧要做什么、做到什么算完」。
 
+## 进度（2026-12-21 晚更新）
+
+**R2 / R3 / R4 的后端代码和部署配置已由 AI 侧写完，并合入 sparkrise main `032912e`**（分支 `claude/brandvault-integration`）。说明见 sparkrise 仓库 `deploy/README.md` §12，提交信息里列了改动、验证和已知缺口。未配置 brandvault 时，SparkRise 的行为与之前完全一致。
+
+| 需求 | 状态 | 陈彬还要做的 |
+|---|---|---|
+| R1 部署 | 配置已写：`deploy/compose.brandvault.yml`、`production.env.example`、README §12 | 构建镜像、准备令牌文件、发布 D1 凭据 `brandvault_api_token`、填 `SPARKRISE_BRANDVAULT_BASE_URL`，重启 web 与 worker-media |
+| R2 素材同步 | ✅ `asset.parse` 开头自动同步（失败只记日志）；品牌、许可都从你们表里取 | 审一下许可来源（见下方 §8 第 1 项，已有新问题） |
+| R3 检索 AS-15 | ✅ 转调 brandvault；返回镜头时间段（`chunk_id/kind/start_ts/end_ts/text`），可传项目节点 | 前端接入（R5） |
+| R4 出片 | ✅ `production.render` 走 brandvault。品牌、素材、点数全部由服务端按租户解析，结算前复核许可 | 前端提交 PR-01 时，把已确认脚本的分镜放进 `script_snapshot.storyboard`（每项带画面描述、口播、时长）；不放就按所选素材平均分段 |
+| R5 前端 | 未做 | 见 §6 |
+| R6 批量 | 未做（MVP 后） | — |
+
+新增的待确认问题（写在提交信息里）：
+
+1. **许可状态有三套枚举**：数据字典是 `pending/valid/revoked/expired`，`RightsStatus` 是 `unknown/cleared/restricted/expired`，`LICENSE_STATUS` 是 `active/expired/revoked`。而且 `AssetLicenseRepository` 目前没有调用方，许可表实际是空的。代码暂时这样处理：许可行 `valid/active` 算可用；没有许可行时，看素材主档 `rights_status` 是否为 `cleared/valid`。**请定一套标准值**，并确认上传流程会写许可或 `rights_status`，否则所有素材都检索不到、进不了成片。
+2. 服务端写对象 `put_object` 已改为按内网端点签名（原来绕公网端点）。请在现网 MinIO 实测一次。
+3. deliverables/07/08/22/47 不在仓库里，这次没有登记变更记录，请 admin-unblock 补登。
+
 ## 0. 结论
 
 AI 侧已经提供三块 SparkRise 现在缺的能力：**镜头级素材解析**、**素材检索**、**实拍混剪出片**（含批量变体）。SparkRise 侧需要做 6 件事，按优先级：

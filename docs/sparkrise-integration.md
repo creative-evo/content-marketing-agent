@@ -206,6 +206,7 @@ GET /ai/edit-batches/{batch_id}       # 每条变体的 status / progress / outp
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `BRANDVAULT_API_TOKEN` | 必填 | sparkrise 调用用的 Bearer 令牌，放 sparkrise 的只读 Secret 挂载 |
+| `BRANDVAULT_API_TOKEN_FILE` | 空 | 从只读挂载文件读令牌（与上一项二选一，同时设置会拒绝启动）。SparkRise 的 `compose.brandvault.yml` 用的就是这个 |
 | `BRANDVAULT_URL_SOURCE_HOSTS` | 空 = 不接受 URL | MinIO 预签名 URL 的 `host[:port]` 白名单 |
 | `BRANDVAULT_URL_SOURCE_MAX_MB` | 1024 | 单个 URL 来源文件上限 |
 | `BRANDVAULT_RENDER_WORKERS` | 1 | 并行渲染数（ffmpeg 吃满 CPU，按核数调） |
