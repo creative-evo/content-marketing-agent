@@ -1,6 +1,6 @@
 # sparkrise 对接接口说明（AI 侧 brandvault 服务）
 
-> 2026-12-21 · 给 sparkrise 后端（陈彬）。字段以 `docs/openapi.json` 为准，本文讲「怎么接」。
+> 2026-12-21 · 给 sparkrise 后端（陈彬）。SparkRise 侧要做的事与验收标准见 [`sparkrise-requirements.md`](./sparkrise-requirements.md)。字段以 `docs/openapi.json` 为准，本文讲「怎么接」。
 > ASR / 向量的 OpenAI 兼容接口（对应 sparkrise 的 `asset.transcribe` / `asset.embed`）另行提供，不在本文。
 
 ## 0. 一句话
@@ -140,9 +140,13 @@ async def render_via_brandvault(*, task_id, tenant_id, stage, source_snapshot, p
         if e["status"] == "failed":
             raise RuntimeError(f"{e['error_code']}: {e['error_message']}")   # retryable 见 e["retryable"]
         await asyncio.sleep(2)
-    # 成片转存到 sparkrise 自己的 MinIO：GET /ai/edits/{id}/video 流式下载再 put
+    # 成片转存到 sparkrise 自己的 MinIO：GET /ai/edits/{id}/video 流式下载再 put_object
+    # 成片转存到 sparkrise 自己的 MinIO 后得到 output_key
     return {"progress": 100,
-            "settle": {"actual_points": snap["actual_points"]},     # 计价由 sparkrise 定，我们不算点数
+            "settle": {"actual_points": task_cost_points,           # 计价由 sparkrise 定，我们不算点数
+                       "billing_command_id": f"render:{task_id}",   # 必填且稳定：SettleInfo 要求，保证结算幂等
+                       "output_key": output_key, "cover_key": None,
+                       "ai_label": True},                            # 我们强制加了显式 + 隐式标识
             "shots": [{"index": t["index"], "asset_uid": t["asset_uid"], "start": t["source_start"],
                        "end": t["source_end"], "caption": t["caption"]} for t in e["timeline"]]}
 ```
