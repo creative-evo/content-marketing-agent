@@ -50,3 +50,14 @@ class LocalDirFetcher:
         if not p.is_file():
             raise object_unavailable(f"对象不存在：{object_key}")
         return str(p)
+
+    def put(self, local_path: str, object_key: str) -> None:
+        """写入对象（成片产物、URL 来源素材的落盘副本）。先写临时文件再改名，读者不会读到半个文件。"""
+        import os
+        import shutil
+
+        p = self._resolve(object_key)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(p.name + ".part")
+        shutil.copyfile(local_path, tmp)
+        os.replace(tmp, p)

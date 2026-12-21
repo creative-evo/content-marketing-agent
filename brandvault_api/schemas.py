@@ -105,6 +105,12 @@ class License(_Strict):
 class IngestRequest(_Strict):
     brand_id: str = Field(min_length=1)
     object_key: str = Field(min_length=1, description="对象存储 key，不是文件流")
+    source_url: Optional[str] = Field(
+        None, max_length=4096,
+        description="12/21 新增：素材不在本服务对象存储里时（如 sparkrise 的 MinIO），给预签名 GET URL。"
+                    "服务端下载、校验 sha256 后存到 object_key 下，之后与普通入库完全一样。"
+                    "主机须在 BRANDVAULT_URL_SOURCE_HOSTS 白名单内",
+    )
     sha256: str = Field(pattern=SHA256, description="文件内容 SHA-256，小写十六进制")
     asset_type: Optional[AssetType] = Field(None, description="缺省按探测/扩展名推断")
     tags_manual: list[str] = Field(default_factory=list)

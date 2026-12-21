@@ -106,6 +106,16 @@ class OssFetcher:
         if d.startswith(root + os.sep) and os.path.basename(d).startswith("obj-"):
             shutil.rmtree(d, ignore_errors=True)
 
+    def put(self, local_path: str, object_key: str) -> None:
+        """上传本地文件（成片产物、URL 来源素材的副本）。"""
+        import alibabacloud_oss_v2 as oss
+
+        try:
+            self._client.put_object_from_file(
+                oss.PutObjectRequest(bucket=self.bucket, key=self._full(object_key)), local_path)
+        except Exception as exc:  # noqa: BLE001
+            raise _map_error(exc, object_key) from None
+
     def url_for(self, object_key: str) -> str:
         import alibabacloud_oss_v2 as oss
 

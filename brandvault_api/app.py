@@ -53,6 +53,9 @@ def create_app(service: BrandvaultService | None = None, settings: Settings | No
             adapters, fetcher, _summary = build_from_env(settings.object_root)
             holder["svc"] = BrandvaultService(settings, adapters=adapters, fetcher=fetcher)
             log.info("adapters: %s", holder["svc"].adapter_summary)
+            from .edits import edit_service
+
+            edit_service(holder["svc"])  # 启动即恢复未完成的剪辑任务
         try:
             yield
         finally:
@@ -138,6 +141,10 @@ def create_app(service: BrandvaultService | None = None, settings: Settings | No
               responses=_ERR, summary="单次合规检查（违规是 200 + violations，不是错误）")
     def compliance_check(body: schemas.ComplianceCheckRequest) -> schemas.ComplianceCheckResponse:
         return svc().check_compliance(body)
+
+    from . import edit_routes
+
+    edit_routes.register(app, svc, deps)  # /ai/edits*：剪辑出片（契约 §10）
 
     def custom_openapi() -> dict:
         """去掉 FastAPI 自动加的 422 HTTPValidationError：本服务校验失败统一返回 400 E5001。"""

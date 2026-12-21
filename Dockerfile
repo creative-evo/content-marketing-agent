@@ -6,8 +6,8 @@ ARG WITH_WHISPER=0
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
     BRANDVAULT_DB=/data/brandvault.db BRANDVAULT_OBJECT_ROOT=/data/objects
 
-# ffmpeg：探测 / 取帧；libgl1、libglib2.0-0：scenedetect 硬依赖的 opencv-python 运行时需要
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libgl1 libglib2.0-0 \
+# ffmpeg：探测 / 取帧 / 剪辑渲染；fonts-noto-cjk：成片字幕与显式 AI 标识（缺字体渲染会失败，不会出无标识成片）；libgl1、libglib2.0-0：scenedetect 硬依赖的 opencv-python 运行时需要
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libgl1 libglib2.0-0 fonts-noto-cjk \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

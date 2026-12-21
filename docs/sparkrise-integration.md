@@ -1,0 +1,169 @@
+# sparkrise 对接接口说明（AI 侧 brandvault 服务）
+
+> 2026-12-21 · 给 sparkrise 后端（陈彬）。字段以 `docs/openapi.json` 为准，本文讲「怎么接」。
+> ASR / 向量的 OpenAI 兼容接口（对应 sparkrise 的 `asset.transcribe` / `asset.embed`）另行提供，不在本文。
+
+## 0. 一句话
+
+sparkrise 现在缺的三块由本服务提供：**镜头级入库**（切镜头 + 转写 + 多模态向量）、**检索**（`AS-15` 目前 503）、**剪辑出片**（实拍混剪；`production.render` 现在只能把图片拼成幻灯片）。视频剪辑是我们自己做的（ffmpeg 渲染），**不调外部剪辑接口**；需要 AI 生成画面的镜头以后再接万相 / Seedance。
+
+## 1. 通用约定
+
+| 项 | 约定 |
+|---|---|
+| 鉴权 | `Authorization: Bearer <BRANDVAULT_API_TOKEN>`，错了返回 401 `E5008` |
+| 错误体 | `{"error_code": "E50xx", "message": "...", "retryable": bool}`；`retryable=true` 才值得自动重试 |
+| 时间 | 一律**秒（浮点）**，入点 / 出点 / 时长都是 |
+| 异步 | 慢操作返回 202 + id，轮询查状态；建议 1–2 秒一次 |
+| 部署 | 单进程（`--workers 1`），容器内网访问，例如 `http://brandvault:8080` |
+
+## 2. 流程一：素材入库（对应 sparkrise `AS-16` / `asset.parse`）
+
+sparkrise 的素材在 MinIO。用 `common/storage` 的 `presign_get` 签一个 GET URL 给我们，我们下载、校验 sha256、存进自己的对象存储，再切镜头 / 转写 / 向量化。
+
+```http
+POST /ai/brands                       # 先建品牌（同 brand_id 幂等更新），brand_id 用 sparkrise 的品牌节点 ID
+{"brand_id": "nod_xxx", "name": "拾光咖啡", "banned_words": ["最", "第一"]}
+
+POST /ai/assets/ingest                # 202
+{
+  "brand_id": "nod_xxx",
+  "object_key": "sr/<tenant>/<asset_id>/<version_id>.mp4",   // 在我们这边存放的位置，自己定、保持唯一
+  "sha256": "<文件 sha256，小写 hex>",
+  "source_url": "https://<minio 对外地址>/sparkrise-assets/...?X-Amz-Signature=...",
+  "license": {"license_id": "lic_1", "scope": "commercial", "channels": [], "valid_until": "2027-12-31"},
+  "tags_manual": ["门店", "拉花"]
+}
+→ {"task_id": "tsk_...", "asset_uid": "ast_...", "deduplicated": false, "status": "queued"}
+
+GET /ai/tasks/{task_id}               # 轮询到 done / failed
+```
+
+- **存下返回的 `asset_uid`**，后面检索、剪辑都用它。同一文件重复提交返回同一个任务（`deduplicated=true`）。
+- `license` 不给 = 没有授权记录：素材能入库，但**检索和剪辑都会把它挡掉**（硬规则：无授权素材 0 条进成片）。
+- URL 来源的失败码：主机不在白名单 → 400 `E5001`（同步）；URL 过期 / 403 / 404、内容和 sha256 对不上 → 任务 `failed` + `E5004`（不可重试，换 URL 或改 sha256 后重提）；网络 / 5xx → `E5006`（可重试）。
+- `object_key` 下已有**不同内容**的文件 → 任务 `failed` + `E5003`（绝不覆盖）；`object_key` 不能以 `renders/` 开头（成片专用）。建议用 `sr/<tenant>/<asset_id>/<version_id>.<ext>` 保证唯一。
+- 我们这边要配 `BRANDVAULT_URL_SOURCE_HOSTS`（逗号分隔的 `host[:port]` 白名单，例如 `minio:9000,47.117.60.42`），不配就不接受 URL。**不跟随重定向**。
+
+## 3. 流程二：检索（对应 sparkrise `AS-15`，目前返回 503）
+
+```http
+POST /ai/search
+{"query": "清晨门店 拉花特写", "brand_id": "nod_xxx", "top_k": 10, "channel": "douyin"}
+→ {"hits": [{"chunk_id": "chk_...", "asset_uid": "ast_...", "kind": "shot",
+             "start_ts": 12.4, "end_ts": 15.9, "score": 0.031, "text": "...", "tags": [...]}]}
+```
+
+向量 + BM25 两路召回再做 RRF 融合；**授权在排序前过滤**（无授权、过期、渠道不符的镜头不会出现）。`chunk_id` 可以原样填进剪辑请求。
+
+## 4. 流程三：剪辑出片（对应 sparkrise `production.render`）
+
+### 4.1 提交
+
+```http
+POST /ai/edits                         # 202；时间线在这一步同步解析，渲染异步
+{
+  "brand_id": "nod_xxx",
+  "request_id": "<sparkrise 生产任务 task_id>",   // 幂等键：同键重提返回同一个剪辑；失败后同键重提 = 重试
+  "clips": [
+    {"chunk_id": "chk_...", "duration_sec": 2.5, "caption": "清晨的第一杯"},        // 用检索结果
+    {"asset_uid": "ast_...", "start_ts": 4.0, "end_ts": 6.0, "caption": "拉花"},     // 指定素材区间
+    {"asset_uid": "ast_<图片>", "duration_sec": 2},                                  // 图片定格
+    {"query": "门店外景", "duration_sec": 3}                                          // 让我们检索挑镜头
+  ],
+  "audio": [
+    {"source_url": "https://<minio>/...voice.mp3?...", "role": "voiceover"},          // TTS 配音
+    {"asset_uid": "ast_<bgm>", "role": "bgm", "volume": 0.25}
+  ],
+  "keep_original_audio": false,
+  "resolution": "1080x1920", "fps": 30,
+  "burn_captions": true,
+  "ai_label": {"text": "AI生成"},                  // 只能改文字；显式角标 + 隐式元数据始终加，不能关
+  "channel": "douyin"                              // 素材授权限定了渠道时必填
+}
+→ 202 {"edit_id": "edt_...", "status": "queued", "deduplicated": false, "duration_sec": 9.5,
+       "timeline": [{"index": 0, "asset_uid": "...", "chunk_id": "...", "kind": "video",
+                     "source_start": 12.4, "source_end": 14.9, "out_start": 0.0, "out_end": 2.5,
+                     "caption": "...", "matched_by": "chunk", "license_id": "lic_1"}, ...]}
+```
+
+`clips` 每项**恰好选一种**：`chunk_id` / `asset_uid`（+ 可选 `start_ts`、`end_ts`）/ `query`。规则：
+
+- 视频片段 `duration_sec` 只截短不拉长：源区间 3 秒、要 5 秒，按 3 秒出；图片默认 3 秒。
+- `query` 自动挑镜头时，同一时间线**不重复用**同一镜头；挑不到返回 422 `E5010`，不会静默少一段。
+- 每个画面和音轨素材都按**服务端今天** + `channel` 校验授权：缺授权 / 过期 / 渠道不符 / 非商用 → 422 `E5010`，`message` 里写明是第几段、哪个素材、什么原因。授权日期不能由调用方指定。
+- 素材授权限定了渠道（`channels` 非空）而请求没给 `channel` → 422（`LICENSE_CHANNEL_REQUIRED`），不会当成「哪都能投」。
+- **渲染开始时再校验一次授权**：排队、失败重试、重启恢复期间授权过期或被改，任务落 `failed` + `E5010`，不出片。
+- 上限：60 段、总长 180 秒、3 条音轨；分辨率是 240–3840 之间的偶数。
+- 音轨两种来源：`asset_uid`（已入库的音频或带音轨的视频，校验品牌与授权；没有音频流 → 任务 `failed` + `E5010`）/ `source_url`（sparkrise 自己生成的 TTS 配音等，白名单 URL，渲染时才下载，签名有效期请给 ≥30 分钟；**不做授权校验**，内容由 sparkrise 负责——第三方版权音乐请先入库再用 `asset_uid`）。
+- 多条音轨按各自音量直接叠加（不做自动归一化），配音 + BGM 时 BGM 建议 0.2–0.3。
+
+### 4.2 查询与下载
+
+```http
+GET /ai/edits/{edit_id}
+→ {"status": "queued|rendering|uploading|done|failed", "progress": 0-100,
+   "timeline": [...], "audio": [...],
+   "output": {"video_object_key": "renders/nod_xxx/edt_....mp4", "subtitles_object_key": "....srt",
+              "sha256": "...", "size_bytes": 1234567, "duration_sec": 9.5, "width": 1080, "height": 1920},
+   "manifest": {...出片凭证...}, "error_code": null, "error_message": null, "retryable": null}
+
+GET /ai/edits/{edit_id}/video       # 成片 mp4（本地存储直接返回文件；OSS 存储 307 到签名 URL）
+GET /ai/edits/{edit_id}/subtitles   # srt；时间线里没有 caption 时 404
+```
+
+- `progress` 是真实进度：逐段转码 5–75，拼接 80，合成 95，上传 97，完成 100。
+- 未完成时下载返回 409 `E5003`。
+- 失败码：`E5009` 渲染失败（`retryable` 看原因：超时可重试，坏素材 / 缺字体不可重试）；`E5010` 渲染时授权已失效或音轨无音频；`E5004` 素材存储内容与入库哈希不一致；`E5006` 源 URL 下载失败（可重试）。
+
+### 4.3 标识与出片凭证（合规）
+
+- **显式标识**：画面右上角角标，默认文字「AI生成」。镜像里装了 `fonts-noto-cjk`；找不到中文字体时**渲染直接失败**，不会出没有标识的成片。
+- **隐式标识**：mp4 元数据 `AIGC` / `comment` 写入 `{"Label":"1","ContentProducer":"brandvault/<版本>","ProduceID":"<edit_id>",...}`，字段按 GB 45438-2025 的元数据项。不可关闭。
+- **出片凭证** `manifest`：每个输入素材的 `asset_uid`、`sha256`（渲染前重新核对过的实际字节）、授权快照、源区间；音轨来源与哈希；标识内容；渲染器与 ffmpeg 版本；产物 sha256。建议 sparkrise 原样存进生产任务记录，客户或平台质询时可以直接出示。
+
+### 4.4 接到 sparkrise 的 `production.render` 端口（参考实现）
+
+sparkrise 的端口签名是 `port(task_id, tenant_id, stage, source_snapshot, payload) -> {"progress", "settle", "shots"}`，而 `production_generate_task` 只有 `settle` 才会变成 `ready`。参考写法：提交后在 worker 里轮询到终态，一次调用就走完。
+
+```python
+async def render_via_brandvault(*, task_id, tenant_id, stage, source_snapshot, payload):
+    snap = source_snapshot or {}
+    body = {"brand_id": snap["brand_id"], "request_id": task_id, "clips": snap["clips"],
+            "audio": snap.get("audio", []), "resolution": snap.get("resolution", "1080x1920"),
+            "channel": snap.get("channel")}
+    acc = (await client.post("/ai/edits", json=body)).json()       # 4xx 直接抛，任务记 FAILED 并退点
+    while True:
+        e = (await client.get(f"/ai/edits/{acc['edit_id']}")).json()
+        if e["status"] == "done":
+            break
+        if e["status"] == "failed":
+            raise RuntimeError(f"{e['error_code']}: {e['error_message']}")   # retryable 见 e["retryable"]
+        await asyncio.sleep(2)
+    # 成片转存到 sparkrise 自己的 MinIO：GET /ai/edits/{id}/video 流式下载再 put
+    return {"progress": 100,
+            "settle": {"actual_points": snap["actual_points"]},     # 计价由 sparkrise 定，我们不算点数
+            "shots": [{"index": t["index"], "asset_uid": t["asset_uid"], "start": t["source_start"],
+                       "end": t["source_end"], "caption": t["caption"]} for t in e["timeline"]]}
+```
+
+`request_id` 用 sparkrise 的 `task_id`：worker 重试、进程重启后重新调用，拿到的都是同一个剪辑任务，不会重复渲染。
+
+## 5. 我们这边的配置（环境变量）
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `BRANDVAULT_API_TOKEN` | 必填 | sparkrise 调用用的 Bearer 令牌，放 sparkrise 的只读 Secret 挂载 |
+| `BRANDVAULT_URL_SOURCE_HOSTS` | 空 = 不接受 URL | MinIO 预签名 URL 的 `host[:port]` 白名单 |
+| `BRANDVAULT_URL_SOURCE_MAX_MB` | 1024 | 单个 URL 来源文件上限 |
+| `BRANDVAULT_RENDER_WORKERS` | 1 | 并行渲染数（ffmpeg 吃满 CPU，按核数调） |
+| `BRANDVAULT_RENDER_TIMEOUT` | 900 | 单步 ffmpeg 超时（秒），超时可重试 |
+| `BRANDVAULT_FONT_FILE` | 自动查找 | 中文字体路径（字幕与角标） |
+
+其余（对象存储、镜头切分、ASR、向量模型）见 `brandvault_api/config.py` 与 `docs/deploy-i2.md`。
+
+## 6. 还没有的（别按已有来接）
+
+- 万相 / Seedance 生成补镜头（`production.generate`）：未接，缺镜头时目前只能换 query 或补拍。
+- 转场、字幕样式模板、Logo 叠加：未做，当前是硬切 + 统一字幕样式。
+- 多进程 / 多实例：任务表是 SQLite，只能单进程；上量前按 ADR-001 换 Celery。

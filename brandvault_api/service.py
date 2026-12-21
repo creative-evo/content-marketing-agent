@@ -42,7 +42,7 @@ from brandvault import (
 from brandvault.pipeline import Stage
 from brandvault.store import FlatVectorIndex
 
-from . import errors, schemas
+from . import errors, schemas, sources
 from .objects import LocalDirFetcher, ObjectFetcher
 from .tasks import STAGE_TO_STATUS, Executor, TaskStore, ThreadPoolTaskExecutor, init_db, now_iso
 
@@ -210,6 +210,9 @@ class BrandvaultService:
             raise errors.unavailable("执行队列不可用，请稍后重试") from exc
 
     def shutdown(self) -> None:
+        edits = getattr(self, "_edits", None)
+        if edits is not None:
+            edits.shutdown()
         self.executor.shutdown(wait=True)
 
     # ------------------------------------------------------------ 品牌
@@ -232,7 +235,14 @@ class BrandvaultService:
         if existing is not None and existing.brand_id != req.brand_id:
             # asset_uid 只由内容派生、不含品牌，跨品牌复用会改写归属；冻结前先拒绝（见策略文档 §2.3）
             raise errors.conflict("同一文件已归属其他品牌，当前不支持跨品牌复用同一素材")
-        if not self.fetcher.exists(req.object_key):
+        if req.source_url:
+            sources.check_url(req.source_url, sources.allowed_hosts())  # 白名单不过立即 400，不进队列
+            if req.object_key.replace("\\", "/").lstrip("/").startswith("renders/"):
+                raise errors.bad_request("object_key 不能以 renders/ 开头（成片产物专用）")
+            validate = getattr(self.fetcher, "_resolve", None) or getattr(self.fetcher, "_full", None)
+            if validate:
+                validate(req.object_key)  # 落盘位置非法（越界 / 绝对路径）同样立即拒绝
+        elif not self.fetcher.exists(req.object_key):
             raise errors.object_unavailable(f"对象不存在或无读取权限：{req.object_key}")
 
         task = self.tasks.find(asset_uid, self.pipeline_version)
@@ -298,6 +308,8 @@ class BrandvaultService:
         path = None
         try:
             try:
+                if req.get("source_url"):
+                    self._pull_source(req)  # 下载 → 校验 sha256 → 存进对象存储，之后与普通入库一样
                 path = self.fetcher.fetch(req["object_key"])
             except errors.ApiError as e:  # 不存在 / 无权限（E5004，不可重试）或存储暂不可用（E5006，可重试）
                 return self._fail(task_id, stages, e.error_code, e.message, e.retryable)
@@ -360,6 +372,31 @@ class BrandvaultService:
             release = getattr(self.fetcher, "release", None)
             if path and release:
                 release(path)  # OSS 模式下删除本地临时副本；重跑时重新拉取
+
+    def _pull_source(self, req: dict) -> None:
+        """URL 来源：已经存过同内容就跳过下载（重试 / 重提交不重复拉大文件）。"""
+        if self.fetcher.exists(req["object_key"]):
+            existing = self.fetcher.fetch(req["object_key"])
+            try:
+                same = sha256_file(existing) == req["sha256"]
+            finally:
+                release = getattr(self.fetcher, "release", None)
+                if release:
+                    release(existing)
+            if same:
+                return
+            # 绝不覆盖：这个 key 下可能是别的已入库素材（甚至别的品牌），覆盖会让它们之后全部校验失败
+            raise errors.ApiError(409, "E5003", "object_key 下已有不同内容的文件，请换一个唯一的 object_key", False)
+        suffix = os.path.splitext(req["object_key"])[1]
+        tmp = sources.download(req["source_url"], sources.allowed_hosts(), sources.max_bytes(), suffix=suffix)
+        try:
+            if sha256_file(tmp) != req["sha256"]:
+                # 不写进对象存储：错的字节不能占住这个 key
+                raise errors.ApiError(422, errors.TASK_OBJECT_MISMATCH,
+                                      "源文件内容哈希与提交的 sha256 不一致，请确认 URL 与 sha256 对应同一文件", False)
+            self.fetcher.put(tmp, req["object_key"])
+        finally:
+            os.unlink(tmp)
 
     def _source_url(self, object_key: str, pipe) -> str | None:
         """只在 ASR 需要公网 URL 时签发；签发失败不拖垮整个任务（ASR 是可选阶段，会记失败）。"""

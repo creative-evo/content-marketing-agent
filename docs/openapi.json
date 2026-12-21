@@ -1,6 +1,21 @@
 {
   "components": {
     "schemas": {
+      "AiLabelIn": {
+        "additionalProperties": false,
+        "description": "显式标识（画面角标）与隐式标识（元数据）都**始终加**，不可关闭；只能改角标文字。",
+        "properties": {
+          "text": {
+            "default": "AI生成",
+            "maxLength": 20,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "title": "AiLabelIn",
+        "type": "object"
+      },
       "AssetCompliance": {
         "properties": {
           "score": {
@@ -158,6 +173,113 @@
         ],
         "title": "AssetType",
         "type": "string"
+      },
+      "AudioItem": {
+        "properties": {
+          "asset_uid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Uid"
+          },
+          "offset_sec": {
+            "title": "Offset Sec",
+            "type": "number"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "source_url_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url Host"
+          },
+          "volume": {
+            "title": "Volume",
+            "type": "number"
+          }
+        },
+        "required": [
+          "role",
+          "volume",
+          "offset_sec"
+        ],
+        "title": "AudioItem",
+        "type": "object"
+      },
+      "AudioTrackIn": {
+        "additionalProperties": false,
+        "description": "叠加音轨（配音 / BGM）。来源二选一：\n\n- ``asset_uid``：已入库、本品牌、授权可用的音频（或带音轨的视频）素材，如版权 BGM；\n- ``source_url``：调用方自己生成的音频（如 TTS 口播），预签名 GET URL，主机须在白名单内。\n  **不做授权校验**——内容由调用方生成并负责；第三方版权音乐请先入库再用 asset_uid。\n\n不接受本服务的 object_key：那会绕过品牌隔离与授权校验（可读到其他品牌的对象）。",
+        "properties": {
+          "asset_uid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Uid"
+          },
+          "offset_sec": {
+            "default": 0.0,
+            "description": "在成片时间线上的起点",
+            "maximum": 180.0,
+            "minimum": 0.0,
+            "title": "Offset Sec",
+            "type": "number"
+          },
+          "role": {
+            "default": "voiceover",
+            "enum": [
+              "voiceover",
+              "bgm"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "预签名 GET URL，主机须在 BRANDVAULT_URL_SOURCE_HOSTS 内",
+            "title": "Source Url"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "maximum": 2.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "默认 voiceover=1.0、bgm=0.25",
+            "title": "Volume"
+          }
+        },
+        "title": "AudioTrackIn",
+        "type": "object"
       },
       "BrandProfile": {
         "additionalProperties": false,
@@ -371,6 +493,409 @@
         "title": "ComplianceCheckResponse",
         "type": "object"
       },
+      "EditAccepted": {
+        "properties": {
+          "deduplicated": {
+            "title": "Deduplicated",
+            "type": "boolean"
+          },
+          "duration_sec": {
+            "description": "时间线总时长（秒）",
+            "title": "Duration Sec",
+            "type": "number"
+          },
+          "edit_id": {
+            "title": "Edit Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EditStatus"
+          },
+          "timeline": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineItem"
+            },
+            "title": "Timeline",
+            "type": "array"
+          }
+        },
+        "required": [
+          "edit_id",
+          "status",
+          "deduplicated",
+          "duration_sec",
+          "timeline"
+        ],
+        "title": "EditAccepted",
+        "type": "object"
+      },
+      "EditClipIn": {
+        "additionalProperties": false,
+        "description": "时间线上的一个片段。三种指定方式**恰好选一种**：\n\n- ``chunk_id``：直接用检索结果里的镜头（最常用：先 /ai/search，再把命中的 chunk_id 填进来）；\n- ``asset_uid`` + 可选 ``start_ts`` / ``end_ts``：指定素材和区间（图片素材忽略区间）；\n- ``query``：让服务端检索，自动挑一个本时间线里还没用过的、授权可用的镜头。",
+        "properties": {
+          "asset_uid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Uid"
+          },
+          "caption": {
+            "default": "",
+            "description": "本段字幕（口播文案），为空则本段无字幕",
+            "maxLength": 200,
+            "title": "Caption",
+            "type": "string"
+          },
+          "chunk_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunk Id"
+          },
+          "duration_sec": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 60.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "希望的片段时长。视频片段只会截短、不会拉长（源区间不够长时用源区间长度）；图片默认 3 秒",
+            "title": "Duration Sec"
+          },
+          "end_ts": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "秒；仅配合 asset_uid",
+            "title": "End Ts"
+          },
+          "query": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query"
+          },
+          "start_ts": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "秒；仅配合 asset_uid",
+            "title": "Start Ts"
+          }
+        },
+        "title": "EditClipIn",
+        "type": "object"
+      },
+      "EditOut": {
+        "properties": {
+          "audio": {
+            "items": {
+              "$ref": "#/components/schemas/AudioItem"
+            },
+            "title": "Audio",
+            "type": "array"
+          },
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "duration_sec": {
+            "title": "Duration Sec",
+            "type": "number"
+          },
+          "edit_id": {
+            "title": "Edit Id",
+            "type": "string"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "manifest": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "出片凭证：输入素材哈希与授权、标识、渲染器版本、产物哈希",
+            "title": "Manifest"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EditOutput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "progress": {
+            "description": "真实进度：转码片段 5–75、拼接 80、合成 95、上传完成 100",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Progress",
+            "type": "integer"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "retryable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retryable"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EditStatus"
+          },
+          "timeline": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineItem"
+            },
+            "title": "Timeline",
+            "type": "array"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "edit_id",
+          "brand_id",
+          "request_id",
+          "status",
+          "progress",
+          "duration_sec",
+          "timeline",
+          "audio",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "EditOut",
+        "type": "object"
+      },
+      "EditOutput": {
+        "properties": {
+          "duration_sec": {
+            "title": "Duration Sec",
+            "type": "number"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "subtitles_object_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitles Object Key"
+          },
+          "video_object_key": {
+            "title": "Video Object Key",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "video_object_key",
+          "subtitles_object_key",
+          "sha256",
+          "size_bytes",
+          "duration_sec",
+          "width",
+          "height"
+        ],
+        "title": "EditOutput",
+        "type": "object"
+      },
+      "EditRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "ai_label": {
+            "$ref": "#/components/schemas/AiLabelIn"
+          },
+          "audio": {
+            "items": {
+              "$ref": "#/components/schemas/AudioTrackIn"
+            },
+            "maxItems": 3,
+            "title": "Audio",
+            "type": "array"
+          },
+          "brand_id": {
+            "minLength": 1,
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "burn_captions": {
+            "default": true,
+            "description": "把 caption 烧进画面；无论是否烧录都会另出一份 srt",
+            "title": "Burn Captions",
+            "type": "boolean"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "投放渠道（如 douyin），用于授权渠道校验。素材授权限定了渠道时必须给，否则 422。授权日期一律按服务端「今天」判定，调用方不能指定（出片发生在今天）",
+            "title": "Channel"
+          },
+          "clips": {
+            "items": {
+              "$ref": "#/components/schemas/EditClipIn"
+            },
+            "maxItems": 60,
+            "minItems": 1,
+            "title": "Clips",
+            "type": "array"
+          },
+          "fps": {
+            "default": 30,
+            "maximum": 60.0,
+            "minimum": 15.0,
+            "title": "Fps",
+            "type": "integer"
+          },
+          "keep_original_audio": {
+            "default": true,
+            "description": "保留镜头原声；false 则原声静音，只留 audio 里的音轨",
+            "title": "Keep Original Audio",
+            "type": "boolean"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "幂等键（建议填调用方的生产任务 ID）。同品牌同键重复提交返回同一个剪辑任务；键相同但内容不同 → 409",
+            "title": "Request Id"
+          },
+          "resolution": {
+            "default": "1080x1920",
+            "description": "宽x高，偶数，240–3840",
+            "title": "Resolution",
+            "type": "string"
+          }
+        },
+        "required": [
+          "brand_id",
+          "clips"
+        ],
+        "title": "EditRequest",
+        "type": "object"
+      },
+      "EditStatus": {
+        "enum": [
+          "queued",
+          "rendering",
+          "uploading",
+          "done",
+          "failed"
+        ],
+        "title": "EditStatus",
+        "type": "string"
+      },
       "ErrorBody": {
         "properties": {
           "error_code": {
@@ -486,6 +1011,19 @@
               }
             ],
             "title": "Size Bytes"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "12/21 新增：素材不在本服务对象存储里时（如 sparkrise 的 MinIO），给预签名 GET URL。服务端下载、校验 sha256 后存到 object_key 下，之后与普通入库完全一样。主机须在 BRANDVAULT_URL_SOURCE_HOSTS 白名单内",
+            "title": "Source Url"
           },
           "tags_manual": {
             "items": {
@@ -1007,6 +1545,117 @@
         "title": "TaskStatus",
         "type": "string"
       },
+      "TimelineItem": {
+        "properties": {
+          "asset_uid": {
+            "title": "Asset Uid",
+            "type": "string"
+          },
+          "caption": {
+            "title": "Caption",
+            "type": "string"
+          },
+          "chunk_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunk Id"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "video",
+              "image"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "license_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License Id"
+          },
+          "matched_by": {
+            "enum": [
+              "chunk",
+              "asset",
+              "query"
+            ],
+            "title": "Matched By",
+            "type": "string"
+          },
+          "out_end": {
+            "title": "Out End",
+            "type": "number"
+          },
+          "out_start": {
+            "description": "在成片里的起点（秒）",
+            "title": "Out Start",
+            "type": "number"
+          },
+          "query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "query 方式的检索分数",
+            "title": "Score"
+          },
+          "source_end": {
+            "description": "源素材出点（秒）；图片为时长",
+            "title": "Source End",
+            "type": "number"
+          },
+          "source_start": {
+            "description": "源素材入点（秒）；图片为 0",
+            "title": "Source Start",
+            "type": "number"
+          }
+        },
+        "required": [
+          "index",
+          "asset_uid",
+          "chunk_id",
+          "kind",
+          "source_start",
+          "source_end",
+          "out_start",
+          "out_end",
+          "caption",
+          "matched_by"
+        ],
+        "title": "TimelineItem",
+        "type": "object"
+      },
       "Violation": {
         "properties": {
           "code": {
@@ -1383,6 +2032,355 @@
           }
         ],
         "summary": "单次合规检查（违规是 200 + violations，不是错误）"
+      }
+    },
+    "/ai/edits": {
+      "post": {
+        "operationId": "submit_edit_ai_edits_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5001 请求体校验失败 / 总时长超限 / URL 不在白名单"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5008 令牌缺失或错误"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5002 品牌 / 素材 / 镜头 / 剪辑任务不存在"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5003 request_id 已用于另一份不同的请求"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5010 素材不能用于出片（无授权 / 渠道或日期不符 / 未解析完成 / 检索不到）；E5004 音轨对象不存在"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5007 内部错误（可重试）"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5006 执行队列不可用（可重试）"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "提交剪辑出片任务（时间线同步解析，渲染异步）"
+      }
+    },
+    "/ai/edits/{edit_id}": {
+      "get": {
+        "operationId": "get_edit_ai_edits__edit_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "edit_id",
+            "required": true,
+            "schema": {
+              "title": "Edit Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5001 请求体校验失败 / 总时长超限 / URL 不在白名单"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5008 令牌缺失或错误"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5002 品牌 / 素材 / 镜头 / 剪辑任务不存在"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5007 内部错误（可重试）"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "查询剪辑任务：进度、时间线、产物、出片凭证"
+      }
+    },
+    "/ai/edits/{edit_id}/subtitles": {
+      "get": {
+        "operationId": "download_subtitles_ai_edits__edit_id__subtitles_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "edit_id",
+            "required": true,
+            "schema": {
+              "title": "Edit Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "application/x-subrip": {}
+            },
+            "description": "SRT 字幕"
+          },
+          "307": {
+            "description": "OSS 存储：重定向到短时效签名 URL"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5001 请求体校验失败 / 总时长超限 / URL 不在白名单"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5008 令牌缺失或错误"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5002 品牌 / 素材 / 镜头 / 剪辑任务不存在"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5003 任务未完成"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5007 内部错误（可重试）"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "下载字幕 srt"
+      }
+    },
+    "/ai/edits/{edit_id}/video": {
+      "get": {
+        "operationId": "download_video_ai_edits__edit_id__video_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "edit_id",
+            "required": true,
+            "schema": {
+              "title": "Edit Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "video/mp4": {}
+            },
+            "description": "成片（本地存储直接返回文件）"
+          },
+          "307": {
+            "description": "OSS 存储：重定向到短时效签名 URL"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5001 请求体校验失败 / 总时长超限 / URL 不在白名单"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5008 令牌缺失或错误"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5002 品牌 / 素材 / 镜头 / 剪辑任务不存在"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5003 任务未完成"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5007 内部错误（可重试）"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "下载成片 mp4"
       }
     },
     "/ai/search": {

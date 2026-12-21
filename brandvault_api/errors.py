@@ -44,6 +44,12 @@ def unauthorized(msg: str = "缺少或错误的访问令牌") -> ApiError:
     return ApiError(401, "E5008", msg, False)
 
 
+def not_usable(msg: str) -> ApiError:
+    """剪辑时间线里的素材不能用于出片（无授权 / 授权过期或渠道不符 / 未解析完成 / 检索不到镜头）。"""
+    return ApiError(422, "E5010", msg, False)
+
+
 # 任务失败时写入任务表的错误码（不是 HTTP 响应）
 TASK_PIPELINE_FAILED = "E5007"  # 管道内部失败，可重试
 TASK_OBJECT_MISMATCH = "E5004"  # 对象不存在 / 内容哈希与提交不一致，不可重试
+TASK_RENDER_FAILED = "E5009"  # 剪辑渲染失败；retryable 看具体原因（超时可重试，字体缺失 / 坏素材不可）
