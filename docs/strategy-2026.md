@@ -138,6 +138,7 @@
 | 2026-12-22 | I4 brandvault_studio（素材 + 主题 → 故事短片） | 把 12-21 人工出片流程做成可续跑流水线：方舟适配器、分镜校验回喂、关键帧自审、台账防重复付费、硬预算、still 降本、实拍包装合成、达人片段对齐、逐句旁白、响度 / 避让、定量 + 模型质检（高清复核）。留出主题「健身党的控卡晚餐」30 万预算版：视频 283,500 token（人工版 265 万，省 89%），8 项定量检查通过 | 161 项测试通过（新增 32 项，假方舟走真实 HTTP、真 ffmpeg）；两轮独立审查共 5 阻断 + 12 应修全部修复并加回归测试；真实账号端到端 3 次出片；中断续跑实测未重复提交；`docs/studio.md` |
 | 2026-12-22 | 阶段 1 镜头卡（第二轮调研 v2） | brandvault/shotcard.py：shot → token 预算化镜头卡（SHOTS.md/timeline.md/shots/NNN.md，`~` 标推断，readers/confidence/flag 沿用 VIDEO.md 约定）；CLI `shotcards --asset --out` | 7 项新测试；161 + 7 全绿；CLI 冒烟出卡；见 docs/shotcard.md |
 | 2026-12-22 | 阶段 2a 写前层基础（genes + rubric）+ 镜头卡端点 | brandvault/genes.py：品牌档案+素材库存 → 创意基因（inventory/guardrails/四类叙事单元/open_questions）；brandvault/rubric.py：按 brief 动态生成评分项 + 确定性初评（hard 拦截 / soft 留 judge）；GET /ai/assets/{uid}/shotcards | 6+2 项新测试；零依赖测试 38 项全绿；见 docs/writefront.md |
+| 2026-12-22 | 阶段 2b brief 规划（plan.py） | brief → 多 persona 调研提纲 → 四段大纲 → n 条不同角度候选 → rubric 初评（硬项 fail 回喂修改）→ 脚本审批卡；LLM 走注入 client（真实=ArkClient，测试=假 client）；CLI `plan` | tests/test_plan.py 6 项；零依赖测试 44 项全绿；见 docs/writefront.md |
 
 ## 8. 需要用户 / 团队决定的事
 

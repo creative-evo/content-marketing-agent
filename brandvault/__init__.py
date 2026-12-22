@@ -49,6 +49,9 @@ from .pipeline import (
 )
 from .retrieval import HybridSearch, SearchHit
 from .shotcard import build_deck, estimate_tokens, render_deck, render_timeline, write_deck
+from .genes import build_genes
+from .rubric import build_rubric, evaluate
+from .plan import plan_brief
 from .stages import (
     FFprobeProber,
     FixedWindowSceneDetector,
@@ -78,6 +81,10 @@ __all__ = [
     "render_timeline",
     "write_deck",
     "estimate_tokens",
+    "build_genes",
+    "build_rubric",
+    "evaluate",
+    "plan_brief",
     "Store",
     "FlatVectorIndex",
     "HashEmbedder",

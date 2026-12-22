@@ -151,6 +151,31 @@ def _cmd_shotcards(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_plan(args: argparse.Namespace) -> int:
+    from .plan import plan_brief
+
+    store = Store(args.db)
+    brand = store.get_brand(args.brand_id)
+    if brand is None:
+        print(f"brand not found: {args.brand_id}", file=sys.stderr)
+        return 2
+    assets = store.list_assets(args.brand_id)
+    chunks = store.chunks(brand_id=args.brand_id)
+    from brandvault_adapters.ark import ArkClient
+
+    out = plan_brief(ArkClient(), args.brief, brand, assets, chunks, n=args.n,
+                     platform=args.platform, duration_sec=args.duration)
+    print(json.dumps({
+        "card": out["card"],
+        "candidates": [
+            {"id": c["id"], "title": c["title"], "text": c["text"],
+             "verdict": c["rubric"]["verdict"], "score": c["rubric"]["score"]}
+            for c in out["candidates"]
+        ],
+    }, ensure_ascii=False, indent=2))
+    return 0
+
+
 def _count(iterable) -> dict[str, int]:
     out: dict[str, int] = {}
     for x in iterable:
@@ -210,6 +235,15 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--asset", required=True, help="asset_uid")
     sc.add_argument("--out", help="写出目录；省略则打印到 stdout")
     sc.set_defaults(func=_cmd_shotcards)
+
+    pl = sub.add_parser("plan", help="brief → 创意基因 → rubric → 多候选脚本 → 审批卡（需方舟 key）")
+    pl.add_argument("--db", default="vault.db")
+    pl.add_argument("--brand-id", required=True)
+    pl.add_argument("--brief", required=True)
+    pl.add_argument("--n", type=int, default=3)
+    pl.add_argument("--platform", choices=sorted(__import__("brandvault.rubric", fromlist=["PLATFORM_LIMITS"]).PLATFORM_LIMITS))
+    pl.add_argument("--duration", type=float, help="目标时长（秒）")
+    pl.set_defaults(func=_cmd_plan)
     return p
 
 
