@@ -240,6 +240,14 @@ class AssetOut(BaseModel):
     compliance: Optional[AssetCompliance]
 
 
+class ShotcardsOut(BaseModel):
+    """镜头卡（阶段 1）：files 键为相对路径（SHOTS.md / timeline.md / shots/NNN.md）。"""
+
+    asset_uid: str
+    shots: int
+    files: dict[str, str]
+
+
 class ErrorBody(BaseModel):
     error_code: str
     message: str

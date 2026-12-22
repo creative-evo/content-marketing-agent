@@ -456,6 +456,17 @@ class BrandvaultService:
             compliance=comp,
         )
 
+    def get_shotcards(self, asset_uid: str) -> schemas.ShotcardsOut:
+        from brandvault.shotcard import build_deck, render_deck
+
+        with self._store() as s:
+            a = s.get_asset(asset_uid)
+            if a is None:
+                raise errors.not_found(f"素材不存在：{asset_uid}")
+            chunks = s.chunks(asset_uid=asset_uid)
+        cards = build_deck(a, chunks)
+        return schemas.ShotcardsOut(asset_uid=asset_uid, shots=len(cards), files=render_deck(a, cards))
+
     def check_compliance(self, req: schemas.ComplianceCheckRequest) -> schemas.ComplianceCheckResponse:
         with self._store() as s:
             brand = s.get_brand(req.brand_id)

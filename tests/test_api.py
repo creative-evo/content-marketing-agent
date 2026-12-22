@@ -706,3 +706,26 @@ def _boom(*_a, **_k):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestShotcardsApi(ApiTestBase):
+    """阶段 1 镜头卡端点。"""
+
+    def setUp(self):
+        super().setUp()
+        self.make_brand()
+
+    def test_shotcards_endpoint(self):
+        acc = self.ingest("b1/镜头卡.mp4", b"shotcard-video", tags_manual=["通勤"]).json()
+        r = self.get(f"/ai/assets/{acc['asset_uid']}/shotcards")
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertGreaterEqual(body["shots"], 1)
+        self.assertEqual(body["asset_uid"], acc["asset_uid"])
+        self.assertIn("SHOTS.md", body["files"])
+        self.assertIn("timeline.md", body["files"])
+        self.assertTrue(any(k.startswith("shots/") for k in body["files"]))
+
+    def test_shotcards_404(self):
+        r = self.get("/ai/assets/ast_missing/shotcards")
+        self.assertEqual(r.status_code, 404)

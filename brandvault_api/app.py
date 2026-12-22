@@ -137,6 +137,11 @@ def create_app(service: BrandvaultService | None = None, settings: Settings | No
     def get_asset(asset_uid: str) -> schemas.AssetOut:
         return svc().get_asset(asset_uid)
 
+    @app.get("/ai/assets/{asset_uid}/shotcards", response_model=schemas.ShotcardsOut, dependencies=deps,
+             responses=_ERR, summary="镜头卡（token 预算化的 SHOTS.md / timeline.md / shots/NNN.md）")
+    def get_shotcards(asset_uid: str) -> schemas.ShotcardsOut:
+        return svc().get_shotcards(asset_uid)
+
     @app.post("/ai/compliance/check", response_model=schemas.ComplianceCheckResponse, dependencies=deps,
               responses=_ERR, summary="单次合规检查（违规是 200 + violations，不是错误）")
     def compliance_check(body: schemas.ComplianceCheckRequest) -> schemas.ComplianceCheckResponse:
