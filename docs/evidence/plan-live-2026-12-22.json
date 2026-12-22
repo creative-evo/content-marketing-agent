@@ -1,0 +1,107 @@
+{
+  "card": {
+    "brief": "给通勤白领推冷萃咖啡，突出低因，评论区领试饮券",
+    "platform": "xiaohongshu",
+    "duration_sec": 15.0,
+    "brand": "拾光咖啡",
+    "guardrails": {
+      "banned_words": [
+        "最",
+        "第一"
+      ],
+      "palette_hex": [
+        "#6c4cf6"
+      ],
+      "fonts": []
+    },
+    "inventory_summary": {
+      "assets": 1,
+      "shots": 3,
+      "vo_coverage": 1.0
+    },
+    "rubric": [
+      {
+        "id": "R-ban",
+        "question": "是否不含品牌禁用词（2 个）",
+        "kind": "hard"
+      },
+      {
+        "id": "R-brand",
+        "question": "是否出现品牌名「拾光咖啡」或明确品牌指代",
+        "kind": "soft"
+      },
+      {
+        "id": "R-cta",
+        "question": "是否有一句明确的行动指令（CTA）",
+        "kind": "hard"
+      },
+      {
+        "id": "R-brief",
+        "question": "是否覆盖 brief 关键词：通勤、勤白、白领、领推、推冷",
+        "kind": "hard"
+      },
+      {
+        "id": "R-hook",
+        "question": "前 3 秒是否出现品牌名或 brief 关键词（hook 落在开头）",
+        "kind": "hard"
+      },
+      {
+        "id": "R-title",
+        "question": "xiaohongshu 标题 ≤ 20 字",
+        "kind": "hard"
+      },
+      {
+        "id": "R-body",
+        "question": "xiaohongshu 正文 ≤ 1000 字",
+        "kind": "hard"
+      },
+      {
+        "id": "R-claim",
+        "question": "每个卖点是否有素材证据或可验证来源（无编造宣称）",
+        "kind": "soft"
+      },
+      {
+        "id": "R-tone",
+        "question": "语气是否符合品牌调性（tone_tags）",
+        "kind": "soft"
+      }
+    ],
+    "candidates": [
+      {
+        "id": "c1",
+        "title": "通勤白领的低因冷萃，评论区领券",
+        "verdict": "pass",
+        "score": 1.0,
+        "angle": "场景冲突：用早高峰赶地铁的具体通勤瞬间切入",
+        "failed": []
+      },
+      {
+        "id": "c2",
+        "title": "白领通勤推冷萃：低因，领试饮券",
+        "verdict": "pass",
+        "score": 1.0,
+        "angle": "反差对比：用赶路和留一口轻松的状态对比突出低因冷萃",
+        "failed": []
+      }
+    ],
+    "recommended": "c1",
+    "remaining_issues": [],
+    "shots": []
+  },
+  "candidates": [
+    {
+      "id": "c1",
+      "title": "通勤白领的低因冷萃，评论区领券",
+      "text": "通勤早高峰，手里咖啡还没喝完，地铁已经要进站。\n通勤白领想喝咖啡，又怕咖啡因太有负担？\n看看拾光咖啡这杯冷萃，低因配方，随手带进通勤场景，入口轻快不赶时间。\n想试的话，去评论区领试饮券。",
+      "verdict": "pass",
+      "score": 1.0
+    },
+    {
+      "id": "c2",
+      "title": "白领通勤推冷萃：低因，领试饮券",
+      "text": "同样是通勤路上，有人赶时间，也有人先给自己留一口轻松。\n通勤白领的下午工位旁，推冷萃的理由很简单：低因，喝起来更轻盈。\n拾光咖啡冷萃，适配咖啡、通勤、场景与产品细节，陪你切换工作节奏。\n现在到评论区领试饮券。",
+      "verdict": "pass",
+      "score": 1.0
+    }
+  ]
+}

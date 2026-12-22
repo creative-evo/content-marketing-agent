@@ -139,6 +139,7 @@
 | 2026-12-22 | 阶段 1 镜头卡（第二轮调研 v2） | brandvault/shotcard.py：shot → token 预算化镜头卡（SHOTS.md/timeline.md/shots/NNN.md，`~` 标推断，readers/confidence/flag 沿用 VIDEO.md 约定）；CLI `shotcards --asset --out` | 7 项新测试；161 + 7 全绿；CLI 冒烟出卡；见 docs/shotcard.md |
 | 2026-12-22 | 阶段 2a 写前层基础（genes + rubric）+ 镜头卡端点 | brandvault/genes.py：品牌档案+素材库存 → 创意基因（inventory/guardrails/四类叙事单元/open_questions）；brandvault/rubric.py：按 brief 动态生成评分项 + 确定性初评（hard 拦截 / soft 留 judge）；GET /ai/assets/{uid}/shotcards | 6+2 项新测试；零依赖测试 38 项全绿；见 docs/writefront.md |
 | 2026-12-22 | 阶段 2b brief 规划（plan.py） | brief → 多 persona 调研提纲 → 四段大纲 → n 条不同角度候选 → rubric 初评（硬项 fail 回喂修改）→ 脚本审批卡；LLM 走注入 client（真实=ArkClient，测试=假 client）；CLI `plan` | tests/test_plan.py 6 项；零依赖测试 44 项全绿；见 docs/writefront.md |
+| 2026-12-22 | 阶段 2b 联调 | 真实方舟（doubao-seed-2-2-turbo）跑 `cli plan`：拾光咖啡 demo 库（3 镜）→ 2 候选全 pass，recommended=c1，文案含通勤场景+低因+评论区领券 | 证据 docs/evidence/plan-live-2026-12-22.json；182 项测试全绿 |
 
 ## 8. 需要用户 / 团队决定的事
 

@@ -52,5 +52,8 @@ out = evaluate(draft_text, rubric, brand, title=title)
 
 - `POST /ai/briefs/plan` API 端点（等依赖环境可跑测试时补，pydantic 包装 + AsyncExecutor 后台任务）
 - **审批 diff 落库**：审批卡的接受/拒绝/修改（before/after/reason/actor）存结构化表 → 阶段 4 的 DPO/playbook 训练数据
-- 用真实方舟 key 跑一次 `cli plan` 联调（沙箱里访问凭据目录被安全检查拦了）
+- ~~真实方舟 key 跑一次 cli plan 联调~~ —— 2026-12-22 已跑通，证据 `docs/evidence/plan-live-2026-12-22.json`（2 候选中 2 pass，recommended=c1；豆包 seed-2-2-turbo）
 - VLM 打标回填 genes 的 narrative_units / shotcard 的 made~
+
+## 已知限制
+- `_brief_keywords` 用 2-gram 滑窗抽词，中文长词会带少量噪声（如「勤白」「领推」）；影响的是 rubric 问题文案的展示，不影响拦截逻辑。后续可换轻量分词或词典白名单。
