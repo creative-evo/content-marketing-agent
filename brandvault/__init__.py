@@ -48,6 +48,7 @@ from .pipeline import (
     build_default_stages,
 )
 from .retrieval import HybridSearch, SearchHit
+from .shotcard import build_deck, estimate_tokens, render_deck, render_timeline, write_deck
 from .stages import (
     FFprobeProber,
     FixedWindowSceneDetector,
@@ -72,6 +73,11 @@ __all__ = [
     "StageResult",
     "HybridSearch",
     "SearchHit",
+    "build_deck",
+    "render_deck",
+    "render_timeline",
+    "write_deck",
+    "estimate_tokens",
     "Store",
     "FlatVectorIndex",
     "HashEmbedder",

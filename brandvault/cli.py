@@ -130,6 +130,27 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_shotcards(args: argparse.Namespace) -> int:
+    """把一条素材的 shot 渲染成镜头卡（SHOTS.md / timeline.md / shots/NNN.md）。"""
+    from .shotcard import build_deck, render_deck, write_deck
+
+    store = Store(args.db)
+    asset = store.get_asset(args.asset)
+    if asset is None:
+        print(f"asset not found: {args.asset}", file=sys.stderr)
+        return 2
+    chunks = store.chunks(asset_uid=asset.asset_uid)
+    cards = build_deck(asset, chunks)
+    files = render_deck(asset, cards)
+    if args.out:
+        paths = write_deck(args.out, files)
+        print(json.dumps({"ok": True, "shots": len(cards), "written": paths}, ensure_ascii=False, indent=2))
+    else:
+        print(files["SHOTS.md"])
+        print(files["timeline.md"])
+    return 0
+
+
 def _count(iterable) -> dict[str, int]:
     out: dict[str, int] = {}
     for x in iterable:
@@ -183,6 +204,12 @@ def build_parser() -> argparse.ArgumentParser:
     ins.add_argument("--db", default="vault.db")
     ins.add_argument("--brand-id")
     ins.set_defaults(func=_cmd_inspect)
+
+    sc = sub.add_parser("shotcards", help="导出素材的镜头卡（token 预算化）")
+    sc.add_argument("--db", default="vault.db")
+    sc.add_argument("--asset", required=True, help="asset_uid")
+    sc.add_argument("--out", help="写出目录；省略则打印到 stdout")
+    sc.set_defaults(func=_cmd_shotcards)
     return p
 
 
