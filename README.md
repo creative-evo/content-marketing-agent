@@ -21,6 +21,7 @@
 | [`docs/strategy-2026.md`](./docs/strategy-2026.md) | **2026 定位、目标与分迭代开发计划**（I1–I5 + V1，含验收标准与进度表） |
 | [`docs/research/`](./docs/research/) | 竞品机制拆解、技术框架与合规调研（2026-12-08，带一手来源与证据分档） |
 | [`docs/decisions/`](./docs/decisions/) | 架构决策记录（ADR-001 长任务执行器） |
+| [`docs/studio.md`](./docs/studio.md) | **素材 + 主题 → 故事短片流水线**（`brandvault_studio/`，火山方舟），含留出验证、降本手段与平台实测行为 |
 | [`docs/openapi.json`](./docs/openapi.json) | 由代码导出的 OpenAPI，`python -m brandvault_api.export_openapi` 重新生成 |
 
 ## 已落地：品牌素材库 MVP（`brandvault/`）
