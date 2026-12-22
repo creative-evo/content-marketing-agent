@@ -44,7 +44,9 @@ def request_json(
             except Exception:  # noqa: BLE001
                 payload = {}
             retryable = e.code == 429 or e.code >= 500
-            last = RemoteError(e.code, str(payload.get("code", "")), str(payload.get("message", ""))[:300], retryable)
+            # 百炼把 code/message 放顶层；火山方舟（OpenAI 风格）放在 error 对象里
+            err = payload.get("error") if isinstance(payload.get("error"), dict) else payload
+            last = RemoteError(e.code, str(err.get("code", "")), str(err.get("message", ""))[:300], retryable)
             if not retryable:
                 raise last from None
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:

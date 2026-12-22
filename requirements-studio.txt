@@ -1,0 +1,4 @@
+# brandvault_studio/ 的依赖（另需 ffmpeg、中文字体 fonts-noto-cjk）
+# 模型调用走 brandvault_adapters/ark.py，标准库 HTTP，无额外依赖
+Pillow>=10,<13
+numpy>=1.26,<3

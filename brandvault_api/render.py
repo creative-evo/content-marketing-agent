@@ -21,7 +21,9 @@ import hashlib
 import json
 import os
 import shutil
+import re
 import subprocess
+import unicodedata
 from typing import Callable
 
 FONT_CANDIDATES = (
@@ -57,6 +59,7 @@ class AudioTrack:
     path: str
     volume: float = 1.0
     offset: float = 0.0  # 在成片时间线上的起点（秒）
+    role: str = ""  # voiceover / bgm；只在 duck_under_voiceover=True 时起作用
 
 
 @dataclasses.dataclass
@@ -123,12 +126,54 @@ def srt_time(t: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
-def build_srt(segments: list[Segment]) -> str:
-    """字幕按片段切：每个有 caption 的片段一条，时间是成片时间线上的位置。"""
+def _cell(ch: str) -> float:
+    return 1.0 if unicodedata.east_asian_width(ch) in ("W", "F") else 0.5
+
+
+def wrap_caption(text: str, max_chars: int) -> str:
+    """libass 不会给没有空格的中文断行，超宽就左右裁掉（2026-12-21 真实出片发现）。按显示宽度折行：
+    全角字算 1、半角算 0.5；优先在标点后断；英文单词不从中间断。
+
+    调用方的换行一律先合并成空格（旧行为），否则字幕里夹带「数字行 + -->」会在 SRT 里伪造出额外的字幕条目。"""
+    text = " ".join(text.split())
+    tokens = re.findall(r"[A-Za-z0-9'’\-]+|\s|.", text)
+    lines, cur, width = [], "", 0.0
+    for tok in tokens:
+        w = sum(_cell(c) for c in tok)
+        # 行首禁则：标点不单独起一行，允许挤进上一行行尾（超出一个标点宽度）
+        if cur and width + w > max_chars and not (tok in "，。、！？；：,.!?;:）」』”" and width + w <= max_chars + 1):
+            cut = max(cur.rfind(p) for p in "，。、！？；：")  # 回退到本行最后一个中文标点之后再断
+            if cut >= len(cur) // 2 and cut < len(cur) - 1:
+                lines.append(cur[:cut + 1])
+                cur = cur[cut + 1:]
+                width = sum(_cell(c) for c in cur)
+            else:
+                lines.append(cur.rstrip())
+                cur, width = "", 0.0
+            if tok.isspace():
+                continue
+        cur += tok
+        width += w
+    if cur.strip():
+        lines.append(cur.strip())
+    return "\n".join(lines)
+
+
+def caption_chars_per_line(width: int, height: int) -> int:
+    # 2026-12-21 实测：_final_args 的字号在 1080x1920 下每个汉字约 90px 宽（含描边），不是注释里估的 64px；
+    # 按 64px 折行仍会裁掉首尾各半个字
+    px = 92 * height / 1920
+    return max(6, int(width * 0.9 / px))
+
+
+def build_srt(segments: list[Segment], max_chars: int | None = None) -> str:
+    """字幕按片段切：每个有 caption 的片段一条，时间是成片时间线上的位置。给了 max_chars 就自动折行。"""
     lines, t, n = [], 0.0, 0
     for seg in segments:
         # libass 会把 {...} 当样式覆盖标签执行（改字号、位置），换成全角括号原样显示
-        text = " ".join(seg.caption.split()).replace("{", "｛").replace("}", "｝")
+        raw = seg.caption.replace("{", "｛").replace("}", "｝")
+        text = wrap_caption(raw, max_chars) if max_chars else " ".join(raw.split())
+        text = text.replace("-->", "→")  # 防御：字幕正文里不能出现 SRT 时间分隔符
         if text:
             n += 1
             lines += [str(n), f"{srt_time(t)} --> {srt_time(t + seg.duration)}", text, ""]
@@ -187,13 +232,17 @@ class Renderer:
         metadata: dict[str, str] | None = None,
         font_file: str | None = None,
         on_progress: Callable[[int], None] | None = None,
+        loudness_lufs: float | None = None,
+        duck_under_voiceover: bool = False,
     ) -> RenderResult:
+        """loudness_lufs：成片整体响度目标（如短视频平台常用 -14），None = 不处理（/ai/edits 现行行为）。
+        duck_under_voiceover：有口播时把原声与 BGM 压低让出人声（侧链压缩），需要 AudioTrack.role。"""
         if not segments:
             raise RenderError("RenderEmptyTimeline", "时间线为空")
         audio = audio or []
         progress = on_progress or (lambda _p: None)
         os.makedirs(workdir, exist_ok=True)
-        srt_text = build_srt(segments)
+        srt_text = build_srt(segments, caption_chars_per_line(width, height))
         need_font = bool(label_text) or (burn_captions and srt_text)
         font = find_font(font_file) if need_font else None
         if need_font and not font:
@@ -229,7 +278,7 @@ class Renderer:
         final = os.path.join(workdir, "final.mp4")
         self._ffmpeg(
             self._final_args(joined, final, total, height, audio, srt_path if burn_captions else None,
-                             label_text, font, metadata or {}, workdir),
+                             label_text, font, metadata or {}, workdir, loudness_lufs, duck_under_voiceover),
             "合成",
         )
         progress(95)
@@ -268,7 +317,8 @@ class Renderer:
 
     def _final_args(self, joined: str, out: str, total: float, height: int, audio: list[AudioTrack],
                     srt_path: str | None, label_text: str | None, font: str | None,
-                    metadata: dict[str, str], workdir: str) -> list[str]:
+                    metadata: dict[str, str], workdir: str, loudness_lufs: float | None = None,
+                    duck: bool = False) -> list[str]:
         args = ["-i", joined]
         for tr in audio:
             args += ["-i", tr.path]
@@ -276,7 +326,7 @@ class Renderer:
         vchain: list[str] = []
         if srt_path:
             fontsdir = os.path.dirname(font) if font else ""
-            size = max(14, int(height / 1920 * 64 / 3))  # libass 以 288 行高为基准缩放，约等于 1080x1920 下 64px
+            size = max(14, int(height / 1920 * 64 / 3))  # libass 以 288 行高为基准缩放；实测 1080x1920 下每字约 90px 宽
             vchain.append(
                 f"subtitles=filename='{_filter_path(srt_path)}':charenc=UTF-8"
                 + (f":fontsdir='{_filter_path(fontsdir)}'" if fontsdir else "")
@@ -296,24 +346,42 @@ class Renderer:
         filters: list[str] = []
         if vchain:
             filters.append("[0:v]" + ",".join(vchain) + "[v]")
+        fmt = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
+        audio_out = bool(audio) or loudness_lufs is not None
         if audio:
-            ins = ["[0:a]"]
+            labels: list[tuple[str, str]] = []
             for k, tr in enumerate(audio, start=1):
                 delay = int(round(max(0.0, tr.offset) * 1000))
-                filters.append(
-                    f"[{k}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
-                    f"volume={tr.volume:.3f},adelay={delay}|{delay}[t{k}]"
-                )
-                ins.append(f"[t{k}]")
-            # normalize=0：不按「当前还在响的路数」动态缩放，短音轨结束后其余音轨不会突然变响
-            filters.append(f"{''.join(ins)}amix=inputs={len(ins)}:duration=first:dropout_transition=0:"
-                           f"normalize=0[a]")
+                filters.append(f"[{k}:a]{fmt},volume={tr.volume:.3f},adelay={delay}|{delay}[t{k}]")
+                labels.append((tr.role, f"[t{k}]"))
+            vo = [lb for role, lb in labels if role == "voiceover"]
+            if duck and vo:
+                # 底床 = 原声 + 非口播音轨；用口播做侧链把底床压低，口播本身不受影响
+                bed = ["[0:a]"] + [lb for role, lb in labels if role != "voiceover"]
+                filters.append(f"{''.join(bed)}amix=inputs={len(bed)}:duration=first:dropout_transition=0:"
+                               f"normalize=0[bed]")
+                filters.append(f"{''.join(vo)}amix=inputs={len(vo)}:duration=longest:dropout_transition=0:"
+                               f"normalize=0,apad,asplit=2[vo][vosc]")  # apad：侧链在最后一句旁白后就结束，不补齐会把整条音轨截断
+                filters.append("[bed][vosc]sidechaincompress=threshold=0.02:ratio=10:attack=10:release=400[bedd]")
+                filters.append("[bedd][vo]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[mix]")
+            else:
+                ins = ["[0:a]"] + [lb for _, lb in labels]
+                # normalize=0：不按「当前还在响的路数」动态缩放，短音轨结束后其余音轨不会突然变响
+                filters.append(f"{''.join(ins)}amix=inputs={len(ins)}:duration=first:dropout_transition=0:"
+                               f"normalize=0[mix]")
+            src = "[mix]"
+        else:
+            src = "[0:a]"
+        if audio_out:
+            tail = "anull" if loudness_lufs is None else (
+                f"alimiter=limit=0.95,loudnorm=I={loudness_lufs:.1f}:TP=-1.5:LRA=11,{fmt}")
+            filters.append(f"{src}{tail}[a]")
         if filters:
             args += ["-filter_complex", ";".join(filters)]
-        args += ["-map", "[v]" if vchain else "0:v", "-map", "[a]" if audio else "0:a"]
+        args += ["-map", "[v]" if vchain else "0:v", "-map", "[a]" if audio_out else "0:a"]
         args += (["-c:v", "libx264", "-preset", self.preset, "-crf", str(self.crf), "-pix_fmt", "yuv420p"]
                  if vchain else ["-c:v", "copy"])
-        args += ["-c:a", "aac", "-b:a", "160k"] if audio else ["-c:a", "copy"]
+        args += ["-c:a", "aac", "-b:a", "160k"] if audio_out else ["-c:a", "copy"]
         for k, v in metadata.items():
             args += ["-metadata", f"{k}={v}"]
         args += ["-t", f"{total:.3f}", "-movflags", "+faststart+use_metadata_tags", out]
