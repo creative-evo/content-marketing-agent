@@ -37,5 +37,5 @@ write_deck("./deck", files)
 ## 下一步（阶段 1 未完部分）
 
 - VLM 打标写回 `made~` / `material~`（确定性测量 + VLM 0.7 权重融合、冲突标 `disputed` 靠 `flag`）。
-- 把 `SHOTS.md` 接到 `POST /ai/assets/{uid}` 详情和脚本生成（阶段 2）的上下文入口。
+- ~~把 SHOTS.md 接到详情~~（已加 `GET /ai/assets/{asset_uid}/shotcards`，返回 {asset_uid, shots, files}）和脚本生成（阶段 2）的上下文入口。
 - 200 条真实素材基线：镜头边界 recall ≥95%、每镜卡片 token 中位数。
