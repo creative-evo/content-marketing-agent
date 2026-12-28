@@ -234,7 +234,8 @@ def validate_script(script: Script, facts: ProductFacts, refs: dict[str, dict] |
                 errs.append(f"{p}：still 镜头要有 keyframe_prompt，时长 2.5–8 秒")
             if not any(m in s.keyframe_prompt for m in NO_TEXT_MARKERS):
                 errs.append(f"{p}：keyframe_prompt 必须写明「画面中不要出现任何文字、logo和品牌标识」")
-            hit_t = [w for w in TRANSIENT_WORDS if w in s.keyframe_prompt]
+            kf_plain = s.keyframe_prompt.replace("虚化成", "虚化为")  # 「背景虚化成光斑」是摄影用语，不是变化过程（2026-12-28 误报）
+            hit_t = [w for w in TRANSIENT_WORDS if w in kf_plain]
             if hit_t:  # 2026-12-21 holdout：蒸汽小怪兽被写进首帧，第一帧就出现，「灵动」时刻没了
                 errs.append(f"{p}：keyframe_prompt 只写动作发生前的那一帧静止画面，不要写过程（{'、'.join(hit_t)}）；"
                             "瞬间特效与变化写进 motion_prompt")

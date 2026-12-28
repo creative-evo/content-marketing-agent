@@ -9,7 +9,7 @@ from __future__ import annotations
 import enum
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 MAX_VIDEO_TOKENS = 2_000_000
 STUDIO_STOPS = ("facts", "refs", "script", "keyframes", "video")
@@ -41,11 +41,17 @@ class StudioRequest(_Strict):
     topic: str = Field(min_length=1, max_length=200, description="选题，如「学生党宿舍的一顿热饭」")
     product_doc_text: str = Field(min_length=1, max_length=50_000,
                                   description="产品资料纯文本（卖点、禁用词、免责说明都从这里抽取，模型不会编造）")
-    packshot_object_key: str = Field(min_length=1, max_length=1024,
-                                     description="对象存储里的真实包装实拍图（jpg/png）。AI 不重绘包装，包装只用这张图合成")
+    packshot_object_key: Optional[str] = Field(None, min_length=1, max_length=1024,
+                                               description="本服务对象存储里的真实包装实拍图（jpg/png）。与 packshot_url 二选一。"
+                                                           "AI 不重绘包装，包装只用这张图合成")
+    packshot_url: Optional[str] = Field(None, max_length=4096,
+                                        description="2026-12-28 新增：包装图的预签名 GET URL（如 SparkRise 的 MinIO/OSS）。"
+                                                    "与 packshot_object_key 二选一；主机须在 BRANDVAULT_URL_SOURCE_HOSTS 白名单内")
     packshot_rotate: Literal[0, 90, 180, 270] = Field(0, description="逆时针旋转角度，让包装文字正过来")
     ref_object_keys: list[str] = Field(default_factory=list, max_length=3,
-                                       description="可选：对象存储里的达人 / 自有实拍参考视频，最多 3 条")
+                                       description="可选：本服务对象存储里的达人 / 自有实拍参考视频，最多 3 条")
+    ref_urls: list[str] = Field(default_factory=list, max_length=3,
+                                description="2026-12-28 新增：参考视频的预签名 GET URL，与 ref_object_keys 合计最多 3 条")
     duration_sec: Literal[15, 30, 60] = Field(description="成片时长档位（秒）")
     resolution: Literal["720p", "1080p"] = "720p"
     video_model: Literal["seedance-2.6", "seedance-2.6-flash"] = "seedance-2.6"
@@ -63,6 +69,16 @@ class StudioRequest(_Strict):
         if len(set(v)) != len(v):
             raise ValueError("ref_object_keys 有重复")
         return v
+
+    @model_validator(mode="after")
+    def _sources(self):
+        if bool(self.packshot_object_key) == bool(self.packshot_url):
+            raise ValueError("packshot_object_key 与 packshot_url 必须且只能给一个")
+        if len(self.ref_object_keys) + len(self.ref_urls) > 3:
+            raise ValueError("参考视频（ref_object_keys + ref_urls）合计最多 3 条")
+        if any(not u or len(u) > 4096 for u in self.ref_urls):
+            raise ValueError("ref_urls 每项须为 1–4096 字符")
+        return self
 
 
 class StudioResume(_Strict):

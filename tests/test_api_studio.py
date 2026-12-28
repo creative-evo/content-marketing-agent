@@ -121,6 +121,35 @@ class StudioApiTest(unittest.TestCase):
     def video_models(self) -> list[str]:
         return [b["model"] for m, p, b in self.fake.requests if m == "POST" and p.endswith("/contents/generations/tasks")]
 
+    def test_packshot_url_whitelist_and_download(self):
+        """2026-12-28：SparkRise 不能往本服务对象存储传文件，包装图走预签名 URL（白名单、提交时校验）。"""
+        import http.server, threading, functools
+        srv_dir = os.path.join(self.objects, "uploads")
+        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=srv_dir)
+        handler.log_message = lambda *a, **k: None
+        httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.shutdown)
+        host = f"127.0.0.1:{httpd.server_address[1]}"
+        url = f"http://{host}/pack.jpg?X-Amz-Signature=x"
+        # 两个都给 / 都不给 → 400；未开白名单 → 400（提交时就拒，不排队）
+        r = self.client.post("/ai/studio", json=self.body(packshot_url=url), headers=self.h)
+        self.assertEqual(r.status_code, 400, r.text)
+        r = self.client.post("/ai/studio", json=self.body(packshot_object_key=None), headers=self.h)
+        self.assertEqual(r.status_code, 400, r.text)
+        r = self.client.post("/ai/studio", json=self.body(packshot_object_key=None, packshot_url=url), headers=self.h)
+        self.assertEqual(r.status_code, 400, r.text)
+        self.assertIn("BRANDVAULT_URL_SOURCE_HOSTS", r.json()["message"])
+        self.attach({**self.env, "BRANDVAULT_URL_SOURCE_HOSTS": host})
+        self.fake.script_replies = [script30()]
+        r = self.client.post("/ai/studio", json=self.body(packshot_object_key=None, packshot_url=url,
+                                                          stop_after="keyframes"), headers=self.h)
+        self.assertEqual(r.status_code, 202, r.text)
+        d = self.wait(f"/ai/studio/{r.json()['job_id']}")
+        self.assertEqual((d["status"], d["stage"]), ("needs_human", "keyframes"), d)
+        pulled = os.path.join(self.env["BRANDVAULT_STUDIO_ROOT"], d["job_id"], "inputs", "packshot.jpg")
+        self.assertTrue(os.path.exists(pulled), os.listdir(os.path.dirname(pulled)))
+
     # ------------------------------------------------------------------ studio
     def test_submit_poll_done_and_download(self):
         self.fake.script_replies = [script30()]

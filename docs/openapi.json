@@ -2498,11 +2498,18 @@
             "type": "integer"
           },
           "packshot_object_key": {
-            "description": "对象存储里的真实包装实拍图（jpg/png）。AI 不重绘包装，包装只用这张图合成",
-            "maxLength": 1024,
-            "minLength": 1,
-            "title": "Packshot Object Key",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本服务对象存储里的真实包装实拍图（jpg/png）。与 packshot_url 二选一。AI 不重绘包装，包装只用这张图合成",
+            "title": "Packshot Object Key"
           },
           "packshot_rotate": {
             "default": 0,
@@ -2516,6 +2523,19 @@
             "title": "Packshot Rotate",
             "type": "integer"
           },
+          "packshot_url": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "2026-12-28 新增：包装图的预签名 GET URL（如 SparkRise 的 MinIO/OSS）。与 packshot_object_key 二选一；主机须在 BRANDVAULT_URL_SOURCE_HOSTS 白名单内",
+            "title": "Packshot Url"
+          },
           "product_doc_text": {
             "description": "产品资料纯文本（卖点、禁用词、免责说明都从这里抽取，模型不会编造）",
             "maxLength": 50000,
@@ -2524,12 +2544,21 @@
             "type": "string"
           },
           "ref_object_keys": {
-            "description": "可选：对象存储里的达人 / 自有实拍参考视频，最多 3 条",
+            "description": "可选：本服务对象存储里的达人 / 自有实拍参考视频，最多 3 条",
             "items": {
               "type": "string"
             },
             "maxItems": 3,
             "title": "Ref Object Keys",
+            "type": "array"
+          },
+          "ref_urls": {
+            "description": "2026-12-28 新增：参考视频的预签名 GET URL，与 ref_object_keys 合计最多 3 条",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Ref Urls",
             "type": "array"
           },
           "request_id": {
@@ -2595,7 +2624,6 @@
           "brand_id",
           "topic",
           "product_doc_text",
-          "packshot_object_key",
           "duration_sec",
           "max_video_tokens"
         ],

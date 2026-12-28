@@ -24,7 +24,7 @@ import uuid
 from contextlib import closing
 from typing import Any, Callable
 
-from . import errors
+from . import errors, sources
 from . import studio_schemas as ss
 from .tasks import Executor, ThreadPoolTaskExecutor, connect, now_iso
 
@@ -240,8 +240,13 @@ class StudioService(_JobService):
                 if s.get_brand(req.brand_id) is None:
                     raise errors.not_found(f"品牌不存在：{req.brand_id}（先调 POST /ai/brands）")
             for k in [req.packshot_object_key, *req.ref_object_keys]:
-                if not self.svc.fetcher.exists(k):
+                if k and not self.svc.fetcher.exists(k):
                     raise errors.object_unavailable(f"对象不存在或无读取权限：{k}")
+            urls = [u for u in [req.packshot_url, *req.ref_urls] if u]
+            if urls:  # 白名单在提交时就校验，不排队后才失败
+                hosts = sources.allowed_hosts(self.env)
+                for u in urls:
+                    sources.check_url(u, hosts)
         return self._out(self._submit(req, check))
 
     def resume(self, job_id: str, body: ss.StudioResume) -> ss.StudioOut:
@@ -314,8 +319,20 @@ class StudioService(_JobService):
         doc = os.path.join(inputs, "product_doc.txt")
         with open(doc, "w", encoding="utf-8") as fh:
             fh.write(req["product_doc_text"])
-        pack = pull(req["packshot_object_key"], "packshot")
-        refs = [pull(k, f"ref{i + 1}") for i, k in enumerate(req.get("ref_object_keys") or [])]
+        def pull_url(url: str, name: str) -> str:
+            from urllib.parse import urlsplit
+            ext = os.path.splitext(urlsplit(url).path)[1].lower()[:8]
+            dst = os.path.join(inputs, name + ext)
+            if not os.path.exists(dst):
+                tmp = sources.download(url, sources.allowed_hosts(self.env), sources.max_bytes(self.env), suffix=ext)
+                shutil.move(tmp, dst)
+            return dst
+
+        pack = (pull(req["packshot_object_key"], "packshot") if req.get("packshot_object_key")
+                else pull_url(req["packshot_url"], "packshot"))
+        keys = req.get("ref_object_keys") or []
+        refs = [pull(k, f"ref{i + 1}") for i, k in enumerate(keys)]
+        refs += [pull_url(u, f"ref{len(keys) + i + 1}") for i, u in enumerate(req.get("ref_urls") or [])]
         return doc, pack, refs
 
     def run_job(self, job_id: str) -> None:

@@ -766,3 +766,13 @@ class DurationProfileTest(unittest.TestCase):
         self.assertNotIn("短版", planner.script_system(DURATION_PROFILES[60]))
         with self.assertRaises(ValueError):
             duration_profile(20)
+
+    def test_bokeh_wording_is_not_a_transition(self):
+        from brandvault_studio.spec import DURATION_PROFILES
+        facts = ProductFacts.from_dict(FACTS)
+        p15 = DURATION_PROFILES[15]
+        d = self.short_script()
+        d["shots"][0]["keyframe_prompt"] = "咖喱饭特写，背景虚化成暖色光斑" + SUFFIX
+        self.assertEqual(validate_script(Script.from_dict(d), facts, {}, profile=p15), [])
+        d["shots"][0]["keyframe_prompt"] = "蒸汽化成小怪兽" + SUFFIX
+        self.assertTrue(any("化成" in e for e in validate_script(Script.from_dict(d), facts, {}, profile=p15)))
