@@ -26,4 +26,40 @@ if [ -n "${BRANDVAULT_API_TOKEN_FILE:-}" ]; then
   export BRANDVAULT_API_TOKEN
   unset BRANDVAULT_API_TOKEN_FILE
 fi
+
+# OSS 凭据同样从只读挂载文件读（不进 ENV / .env）
+if [ -n "${OSS_ACCESS_KEY_ID_FILE:-}" ]; then
+  if [ -n "${OSS_ACCESS_KEY_ID:-}" ]; then
+    echo "ERROR: OSS_ACCESS_KEY_ID 与 OSS_ACCESS_KEY_ID_FILE 只能设置一个" >&2
+    exit 1
+  fi
+  if [ ! -r "$OSS_ACCESS_KEY_ID_FILE" ]; then
+    echo "ERROR: 密钥文件不可读：OSS_ACCESS_KEY_ID_FILE" >&2
+    exit 1
+  fi
+  OSS_ACCESS_KEY_ID="$(tr -d '\r\n' < "$OSS_ACCESS_KEY_ID_FILE")"
+  if [ -z "$OSS_ACCESS_KEY_ID" ]; then
+    echo "ERROR: 密钥文件为空：OSS_ACCESS_KEY_ID_FILE" >&2
+    exit 1
+  fi
+  export OSS_ACCESS_KEY_ID
+  unset OSS_ACCESS_KEY_ID_FILE
+fi
+if [ -n "${OSS_ACCESS_KEY_SECRET_FILE:-}" ]; then
+  if [ -n "${OSS_ACCESS_KEY_SECRET:-}" ]; then
+    echo "ERROR: OSS_ACCESS_KEY_SECRET 与 OSS_ACCESS_KEY_SECRET_FILE 只能设置一个" >&2
+    exit 1
+  fi
+  if [ ! -r "$OSS_ACCESS_KEY_SECRET_FILE" ]; then
+    echo "ERROR: 密钥文件不可读：OSS_ACCESS_KEY_SECRET_FILE" >&2
+    exit 1
+  fi
+  OSS_ACCESS_KEY_SECRET="$(tr -d '\r\n' < "$OSS_ACCESS_KEY_SECRET_FILE")"
+  if [ -z "$OSS_ACCESS_KEY_SECRET" ]; then
+    echo "ERROR: 密钥文件为空：OSS_ACCESS_KEY_SECRET_FILE" >&2
+    exit 1
+  fi
+  export OSS_ACCESS_KEY_SECRET
+  unset OSS_ACCESS_KEY_SECRET_FILE
+fi
 exec "$@"

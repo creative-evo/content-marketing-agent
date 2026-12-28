@@ -17,10 +17,21 @@ services:
       BRANDVAULT_SCENE: ${BRANDVAULT_SCENE:-pyscenedetect}
       BRANDVAULT_URL_SOURCE_HOSTS: ${BRANDVAULT_URL_SOURCE_HOSTS:-}
       BRANDVAULT_RENDER_WORKERS: ${BRANDVAULT_RENDER_WORKERS:-2}
+      BRANDVAULT_OBJECT_STORE: ${BRANDVAULT_OBJECT_STORE:-oss}
+      OSS_BUCKET: ${OSS_BUCKET:-sparkrise-assets}
+      OSS_REGION: ${OSS_REGION:-cn-shanghai}
+      OSS_ENDPOINT: ${OSS_ENDPOINT:-https://oss-cn-shanghai-internal.aliyuncs.com}
+      OSS_PUBLIC_ENDPOINT: ${OSS_PUBLIC_ENDPOINT:-https://oss-cn-shanghai.aliyuncs.com}
+      # 桶与 SparkRise 共用：本服务的对象一律放 brandvault/ 前缀下，不占桶根目录
+      OSS_PREFIX: ${OSS_PREFIX:-brandvault/}
+      OSS_ACCESS_KEY_ID_FILE: /run/secrets/oss_access_key_id
+      OSS_ACCESS_KEY_SECRET_FILE: /run/secrets/oss_access_key_secret
     volumes:
       - /srv/brandvault/data:/data
       - /etc/brandvault/secrets/brandvault_api_token:/run/secrets/brandvault_api_token:ro
       - /etc/brandvault/secrets/ark_api_key:/run/secrets/ark_api_key:ro
+      - /etc/brandvault/secrets/oss_access_key_id:/run/secrets/oss_access_key_id:ro
+      - /etc/brandvault/secrets/oss_access_key_secret:/run/secrets/oss_access_key_secret:ro
     ports:
       - "127.0.0.1:8080:8080"   # 只给本机 nginx，不直接暴露
     deploy:

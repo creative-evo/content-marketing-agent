@@ -501,3 +501,11 @@ OSS 拉取（目前本地目录模拟）、多进程 / 多副本（见 ADR-001�
 - 有时长档位时，`max_video_tokens` 不再进入脚本缓存依赖：resume 调预算不会重写脚本 / 重出关键帧（审查 B1）。
 - `error_message` 不再带服务端文件路径或异常原文（审查应修 1）。
 - `needs_human` 的几种情形与处理见 `CALLING.md` §4.3。
+
+### 12.5 对象存储切换到阿里云 OSS（2026-12-28）
+
+- 线上 `BRANDVAULT_OBJECT_STORE=oss`，桶 `sparkrise-assets`（与 SparkRise 共用），本服务对象一律在 `OSS_PREFIX=brandvault/` 下；服务端读写走内网 endpoint，签名下载 URL 走公网 endpoint。
+- 接口字段不变；对象 key（如 `renders/<brand>/<edit_id>.mp4`）仍是相对 key，前缀由服务端加。
+- 下载接口 `/ai/edits/{id}/video|subtitles`、`/ai/studio/{id}/video|keyframes|subtitles` 改为 **307** 到签名 URL。调用方需允许该主机与前缀（SparkRise：`SPARKRISE_BRANDVAULT_DOWNLOAD_PREFIX`）。
+- OSS 凭据为 BrandVault 专用 RAM AccessKey，经只读文件挂载（`OSS_ACCESS_KEY_ID_FILE` / `OSS_ACCESS_KEY_SECRET_FILE`），由 `docker-entrypoint.sh` 读入；与令牌同样的冲突 / 缺失 / 空文件检查。
+- 切换前写在本地盘的 1 个素材、3 条成片（含字幕）已原样迁入 OSS 同 key。

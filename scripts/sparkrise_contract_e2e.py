@@ -13,7 +13,7 @@ from sparkrise.modules.production.infrastructure.adapters.brandvault_render impo
 
 BASE, TOKEN, MEDIA = sys.argv[1], sys.argv[2], sys.argv[3]
 settings = SimpleNamespace(brandvault_base_url=BASE, brandvault_api_token=SecretStr(TOKEN), brandvault_timeout_seconds=60.0,
-                           brandvault_download_prefix="", brandvault_render_poll_seconds=0.5, brandvault_render_timeout_seconds=300.0)
+                           brandvault_download_prefix=os.environ.get("E2E_DOWNLOAD_PREFIX", ""), brandvault_render_poll_seconds=0.5, brandvault_render_timeout_seconds=300.0)
 results = []
 def ok(name, cond, detail=""):
     results.append((name, bool(cond), detail)); print(("PASS " if cond else "FAIL ") + name, detail if not cond else "")

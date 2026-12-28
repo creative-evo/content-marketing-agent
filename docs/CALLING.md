@@ -37,7 +37,7 @@ curl --cacert server.crt -H "Authorization: Bearer $TOKEN" https://47.103.201.24
 
 - **异步任务**：提交返回 202 + ID，之后 GET 轮询（建议 2 秒一次）。终态：入库 / 剪辑是 `done`、`failed`；AI 短片多一个 `needs_human`（门禁或预算停下，等人确认）。
 - **幂等**：出片类接口都支持 `request_id`。同一 `brand_id + request_id` 重复提交返回同一个任务；内容不同返回 409。SparkRise 用 `sr-render-<task_id>` 这类可重放的 ID。
-- **成片下载**：`GET .../video`。本地存储直接回 mp4；以后换 OSS 会 307 到短时效签名 URL（SparkRise 客户端已处理）。
+- **成片下载**：`GET .../video` 返回 **307**，重定向到 OSS 公网短时效签名 URL（`https://sparkrise-assets.oss-cn-shanghai.aliyuncs.com/brandvault/...`）。跟随重定向时**不要带我们的令牌**。SparkRise 客户端已处理，但必须配好下载前缀（见 §5）。
 
 ## 3. 接口一览
 
@@ -155,7 +155,8 @@ POST /ai/briefs/plan
 ## 5. SparkRise 侧要做的
 
 1. **已有（B00–B12）**：`BrandvaultClient` 与渲染适配器已和本服务联调通过（2026-12-28，16/16，脚本 `scripts/sparkrise_contract_e2e.py`）。只需配 Base URL、令牌、证书信任。
-2. **`source_url` 必须公网可达**：SparkRise 现在给的是**内网** MinIO 预签名地址，跨机后本服务下载不到。改成公网可达的预签名地址，并告诉我们主机名，我们加进服务器的 `BRANDVAULT_URL_SOURCE_HOSTS` 白名单（未加白名单会直接 400，不会排队后才失败）。
+2. **素材链接**：2026-12-28 起双方都用阿里云 OSS（cn-shanghai）。`source_url` 用 `presign_get_internal` 签内网地址即可（本服务在同地域，内网可达）；`sparkrise-assets / sparkrise-artifacts / sparkrise-public` 三个桶的内网、公网主机都已在白名单。签名时就定好最终主机，不要签完再替换（会 `SignatureDoesNotMatch`）。
+2a. **成片下载前缀（必配）**：`SPARKRISE_BRANDVAULT_DOWNLOAD_PREFIX=https://sparkrise-assets.oss-cn-shanghai.aliyuncs.com/brandvault/`。不配的话，客户端会把 307 重定向当成「未获准的成片下载地址」拒绝，所有出片都会失败。
 3. **新接口 `/ai/studio`、`/ai/briefs/plan`**：`BrandvaultClient` 还没有对应方法，按 §4.3 / §4.4 加 `submit_studio / get_studio / resume_studio / download_studio_video`、`submit_plan / get_plan` 即可，错误分类沿用现有 `_parse`。
 
 ## 6. 运维（我们这边）
@@ -167,4 +168,4 @@ docker compose ps                     # 两个容器：brandvault（healthy）+ 
 docker compose logs -f brandvault     # 日志
 docker compose build && docker compose up -d   # 升级（代码用 git archive 打包上传到 /opt/brandvault）
 ```
-数据在 `/srv/brandvault/data`（SQLite、对象、短片工作目录），密钥在 `/etc/brandvault/secrets/`（0400，只读挂进容器），都不在镜像和仓库里。
+数据在 `/srv/brandvault/data`（SQLite、短片工作目录）；素材与成片在 OSS `sparkrise-assets` 桶的 `brandvault/` 前缀下；密钥在 `/etc/brandvault/secrets/`（含 BrandVault 专用的 OSS AccessKey，0400，只读挂进容器），都不在镜像和仓库里。
