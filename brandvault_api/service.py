@@ -210,9 +210,10 @@ class BrandvaultService:
             raise errors.unavailable("执行队列不可用，请稍后重试") from exc
 
     def shutdown(self) -> None:
-        edits = getattr(self, "_edits", None)
-        if edits is not None:
-            edits.shutdown()
+        for name in ("_edits", "_studio", "_plans"):
+            sub = getattr(self, name, None)
+            if sub is not None:
+                sub.shutdown()
         self.executor.shutdown(wait=True)
 
     # ------------------------------------------------------------ 品牌

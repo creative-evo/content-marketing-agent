@@ -31,6 +31,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-autofix", action="store_true")
     p.add_argument("--resolution", default="1080p", choices=("720p", "1080p"), help="打样用 720p（约省 55%%）")
     p.add_argument("--max-video-tokens", type=int, help="视频预算闸门：预计超出就在生成视频前停下")
+    p.add_argument("--duration", type=int, choices=(15, 30, 60), help="成片时长档位（秒）；不给 = 原 1 分钟规则")
     pr = sub.add_parser("probe", help="免费检查各模型是否已开通")
     pr.add_argument("--kinds", default="text,image,video,audio")
     a = ap.parse_args(argv)
@@ -42,7 +43,7 @@ def main(argv: list[str] | None = None) -> int:
     res = pipeline.run(client, topic=a.topic, product_doc=a.product_doc, packshot=a.packshot, refs=a.ref,
                        out_dir=a.out, stop_after=a.stop_after, packshot_rotate=a.packshot_rotate, extra=a.extra,
                        model_review=not a.no_review, autofix=not a.no_autofix, resolution=a.resolution,
-                       max_video_tokens=a.max_video_tokens)
+                       max_video_tokens=a.max_video_tokens, target_sec=a.duration)
     print(json.dumps(res, ensure_ascii=False, indent=1, default=str))
     return 0 if res.get("stage") in (a.stop_after, "done") and not res.get("needs_human") else 2
 

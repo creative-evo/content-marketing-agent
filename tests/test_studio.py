@@ -721,3 +721,48 @@ class StudioTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(HAVE_DEPS, "需要 ffmpeg、Pillow、numpy 与 CJK 字体")
+class DurationProfileTest(unittest.TestCase):
+    """15s / 30s / 1 分钟三个档位（2026-12-28）：总时长、镜头数、AI 个数与秒数一起收紧。"""
+
+    def short_script(self) -> dict:
+        d = good_script(with_real=False)
+        d["shots"] = [
+            {"id": "s01", "type": "ai", "duration": 4, "voiceover": "", "keyframe_prompt": "溏心蛋咖喱饭特写" + SUFFIX,
+             "motion_prompt": "切开溏心蛋"},
+            {"id": "s02", "type": "still", "duration": 3, "voiceover": "宿舍十点。", "keyframe_prompt": "宿舍书桌" + SUFFIX},
+            {"id": "s03", "type": "packshot", "duration": 4, "claims": ["50g 独立包装"], "voiceover": "还好有它。"},
+            {"id": "s04", "type": "endcard", "duration": 3.5, "headline": "一个人也好好吃饭", "voiceover": "怪兽出动。"},
+        ]
+        return d
+
+    def test_profiles_tighten_validation(self):
+        from brandvault_studio.spec import DURATION_PROFILES
+        facts = ProductFacts.from_dict(FACTS)
+        self.assertEqual(validate_script(Script.from_dict(self.short_script()), facts, {}, profile=DURATION_PROFILES[15]), [])
+        # 34 秒、4 个 ai 镜头共 22 秒的脚本：无档位时合法，30 秒档要报 ai 个数与秒数，15 秒档还要报总时长与镜头数
+        long = Script.from_dict(good_script(with_real=False))
+        self.assertEqual(validate_script(long, facts, {}), [])
+        e30 = validate_script(Script.from_dict(good_script(with_real=False)), facts, {}, profile=DURATION_PROFILES[30])
+        self.assertTrue(any("ai 镜头最多 3 个" in e for e in e30), e30)
+        self.assertTrue(any("超出本片预算允许的 15 秒" in e for e in e30), e30)
+        e15 = validate_script(Script.from_dict(good_script(with_real=False)), facts, {}, profile=DURATION_PROFILES[15])
+        self.assertTrue(any("不在 13–18s 内" in e for e in e15), e15)
+        self.assertTrue(any("要 3–5 个镜头" in e for e in e15), e15)
+        # 预算更紧时取较小值
+        e = validate_script(Script.from_dict(self.short_script()), facts, {}, max_ai_sec=3, profile=DURATION_PROFILES[15])
+        self.assertTrue(any("允许的 3 秒" in x for x in e), e)
+
+    def test_prompt_rules_follow_profile(self):
+        from brandvault_studio.spec import DURATION_PROFILES, duration_profile
+        self.assertEqual(planner.script_system(None), planner.SCRIPT_SYSTEM)
+        s15 = planner.script_system(DURATION_PROFILES[15])
+        self.assertIn("总时长 13–18 秒", s15)
+        self.assertIn("ai 镜头数不超过 2 个", s15)
+        self.assertNotIn("45–65", s15)
+        self.assertIn("15 秒短版", s15)
+        self.assertNotIn("短版", planner.script_system(DURATION_PROFILES[60]))
+        with self.assertRaises(ValueError):
+            duration_profile(20)

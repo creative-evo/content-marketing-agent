@@ -140,6 +140,7 @@
 | 2026-12-22 | 阶段 2a 写前层基础（genes + rubric）+ 镜头卡端点 | brandvault/genes.py：品牌档案+素材库存 → 创意基因（inventory/guardrails/四类叙事单元/open_questions）；brandvault/rubric.py：按 brief 动态生成评分项 + 确定性初评（hard 拦截 / soft 留 judge）；GET /ai/assets/{uid}/shotcards | 6+2 项新测试；零依赖测试 38 项全绿；见 docs/writefront.md |
 | 2026-12-22 | 阶段 2b brief 规划（plan.py） | brief → 多 persona 调研提纲 → 四段大纲 → n 条不同角度候选 → rubric 初评（硬项 fail 回喂修改）→ 脚本审批卡；LLM 走注入 client（真实=ArkClient，测试=假 client）；CLI `plan` | tests/test_plan.py 6 项；零依赖测试 44 项全绿；见 docs/writefront.md |
 | 2026-12-22 | 阶段 2b 联调 | 真实方舟（doubao-seed-2-2-turbo）跑 `cli plan`：拾光咖啡 demo 库（3 镜）→ 2 候选全 pass，recommended=c1，文案含通勤场景+低因+评论区领券 | 证据 docs/evidence/plan-live-2026-12-22.json；182 项测试全绿 |
+| 2026-12-28 | I5 /ai/studio + /ai/briefs/plan（SparkRise 可调用） | 两组异步接口：AI 故事短片（15/30/60 秒档、seedance-2.6 / 2.6-flash 别名、硬预算、stop_after 门禁 + resume、产物进对象存储、凭证去本地路径）；脚本规划包装 plan_brief 返回审批卡。request_id 幂等 / 409、无方舟密钥提交即 503、重启恢复 | 190 项测试全绿（新增 tests/test_api_studio.py 6 项，假方舟走真实 HTTP、真 ffmpeg）；uvicorn 真进程冒烟：提交 12ms 返回 202 → keyframes → video → done，flash 映射到 doubao-seedance-2-6-flash-261215，成片 1080x1920 可下载，无令牌 401；**未用真实方舟验收、未做独立审查** |
 
 ## 8. 需要用户 / 团队决定的事
 

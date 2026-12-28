@@ -423,3 +423,71 @@ OSS 拉取（目前本地目录模拟）、多进程 / 多副本（见 ADR-001�
 同时新增：`/ai/edits` 的 `caption` 命中品牌 `banned_words` → 422 `E5010`（字幕会烧进画面）。
 
 独立审查（2026-12-21 第二轮）：1 阻断（判重按调用方写法而非实际画面，导致重复变体与变体内重复画面）+ 7 应修（音轨方案超 3 条 500、批量层不查总时长、提交失败原因被吞、提交中途崩溃时查询状态不准、candidate_rank 语义、共用候选时大空间分支出 0 条、第 0 条描述）及性能（20×20×100 从 8s 降到约 1s），全部修复并有回归用例（`tests/test_batches.py`）。
+
+## 12. /ai/studio 与 /ai/briefs/plan（2026-12-28）
+
+两组新增的异步接口，风格与 `/ai/edits` 相同：提交返回 202 + 任务对象，之后轮询 GET；`request_id` 幂等（同 `brand_id` + `request_id` + 同请求返回原任务，原任务 failed 时同键重提即重试；请求不同返回 409 E5003）；错误体 `{error_code, message, retryable}`；Bearer 鉴权。字段以 `docs/openapi.json` 为准。
+
+### 12.1 AI 故事短片 `/ai/studio`
+
+素材 + 选题 → 15 / 30 / 60 秒 9:16 竖屏成片 + 出片凭证 + 质检报告（流水线见 `docs/studio.md`）。
+
+| 端点 | 说明 |
+|---|---|
+| `POST /ai/studio` | 202，返回 `StudioOut` |
+| `GET /ai/studio/{job_id}` | 查询 |
+| `POST /ai/studio/{job_id}/resume` | 人工确认后继续：只允许 `needs_human` / `failed`；body `{stop_after?, max_video_tokens?}`；已花的钱不会重复花（台账） |
+| `GET /ai/studio/{job_id}/video` | 成片 mp4；本地存储直接回文件，OSS 时 307 到签名 URL；未完成 409 E5003 |
+| `GET /ai/studio/{job_id}/keyframes` | 关键帧拼图 jpg（`keyframes` 门禁时给人看） |
+| `GET /ai/studio/{job_id}/subtitles` | SRT 字幕 |
+
+请求 `StudioRequest`：
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `brand_id` | 是 | 须已 `POST /ai/brands` |
+| `request_id` | 否 | 幂等键 |
+| `topic` | 是 | 选题 |
+| `product_doc_text` | 是 | 产品资料纯文本（≤5 万字）；卖点、禁用词、免责说明只从这里抽取 |
+| `packshot_object_key` | 是 | 对象存储里的真实包装实拍图；AI 不重绘包装 |
+| `packshot_rotate` | 否 | 0 / 90 / 180 / 270 |
+| `ref_object_keys` | 否 | 参考视频 key，≤3 条 |
+| `duration_sec` | 是 | 15 / 30 / 60（档位规则：总时长 13–18 / 26–35 / 45–65 秒，AI 镜头 ≤2/3/5 个、合计 ≤10/15/30 秒） |
+| `resolution` | 否 | `720p`（默认）/ `1080p` |
+| `video_model` | 否 | `seedance-2.6`（默认，= `doubao-seedance-2-6-261215`）/ `seedance-2.6-flash`（= `doubao-seedance-2-6-flash-261215`，需在方舟控制台开通，否则任务 failed、message 含 `ModelNotOpen`） |
+| `max_video_tokens` | 是 | 视频硬预算，≤2,000,000；预计超出在生成视频前停下（needs_human），不花钱 |
+| `extra` | 否 | 额外要求 |
+| `stop_after` | 否 | `facts` / `refs` / `script` / `keyframes` / `video`；建议 `keyframes`：关键帧几乎不花钱，确认后再 resume 出片 |
+
+状态机：`queued → running → done | needs_human | failed`。`needs_human` 的原因在 `needs_human` 字段（门禁、预算不足、脚本多轮修改仍未过校验 → 看 `script_problems`）。`stage` 是已完成的最后一步，`progress` 按阶段估算（facts 10、refs 20、script 30、keyframes 50、video 80、done 100）。
+
+响应 `StudioOut` 主要字段：`job_id, status, stage, progress, duration_sec, video_model, video_model_id, resolution, max_video_tokens, estimated_video_tokens, spent_video_tokens, script_duration_sec, needs_human, script_problems, qa, output{video/subtitles/keyframes/script/manifest/qa _object_key, sha256, duration_sec}, manifest, error_code, error_message, retryable, created_at, updated_at`。产物存在对象存储 `studio/<job_id>/` 下；`manifest` 里不含服务端本地路径。
+
+错误码：
+
+| HTTP | 码 | 场景 |
+|---|---|---|
+| 400 | E5001 | 校验失败（时长档位、模型别名、预算超限、参考视频 >3） |
+| 404 | E5002 | 品牌 / 任务不存在 |
+| 409 | E5003 | 同 request_id 不同请求；resume 时任务不是 needs_human / failed；下载未完成的成片 |
+| 422 | E5004 | 包装图 / 参考视频对象不存在 |
+| 503 | E5006 | `retryable=false`：服务端没配方舟密钥（提交即拒，不排队）；`retryable=true`：执行队列不可用 |
+
+任务内失败写在 `error_code`：方舟错误为 E5007，message 以方舟错误码开头（`ModelNotOpen` / `FaceRejected` / `Quota…` 等），`retryable` 取方舟判断。
+
+### 12.2 脚本规划 `/ai/briefs/plan`
+
+包装 `brandvault/plan.py` 的 `plan_brief`：brief → 多视角调研 → 大纲 → N 条不同角度候选 → rubric 初评（硬项不过回喂修改）→ 审批卡。
+
+| 端点 | 说明 |
+|---|---|
+| `POST /ai/briefs/plan` | 202，返回 `PlanOut` |
+| `GET /ai/briefs/plan/{plan_id}` | 查询 |
+
+请求：`brand_id`、`request_id?`、`brief`、`n`（1–5，默认 3）、`platform?`、`duration_sec?`、`asset_uids?`（不给 = 该品牌全部已入库素材；给了须都属于该品牌，否则 404 E5002）。
+
+响应：`plan_id, status(queued/running/done/failed), card(审批卡：brief / guardrails / 库存 / rubric / 候选 verdict+score / recommended), candidates[{id,title,text,angle,verdict,score,failed}], error_*`。无方舟密钥同样提交即 503 E5006 `retryable=false`。
+
+### 12.3 部署相关环境变量
+
+`ARK_API_KEY_FILE`（推荐，只读挂载）或 `ARK_API_KEY`；`BRANDVAULT_STUDIO_ROOT`（任务工作目录 + 台账，镜像默认 `/data/studio`，**必须在持久卷上**，否则重启后续跑会重复付费）；`BRANDVAULT_STUDIO_WORKERS`（同时跑几条片，默认 1）；`BRANDVAULT_STUDIO_PARALLEL`（单条片内并发生成数，默认 4）；`BRANDVAULT_PLAN_WORKERS`（默认 2）。

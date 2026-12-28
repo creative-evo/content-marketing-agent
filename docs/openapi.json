@@ -1334,6 +1334,17 @@
         "title": "IngestRequest",
         "type": "object"
       },
+      "JobStatus": {
+        "enum": [
+          "queued",
+          "running",
+          "done",
+          "failed",
+          "needs_human"
+        ],
+        "title": "JobStatus",
+        "type": "string"
+      },
       "License": {
         "additionalProperties": false,
         "properties": {
@@ -1472,6 +1483,243 @@
           }
         },
         "title": "LogoRules",
+        "type": "object"
+      },
+      "PlanCandidate": {
+        "properties": {
+          "angle": {
+            "default": "",
+            "title": "Angle",
+            "type": "string"
+          },
+          "failed": {
+            "description": "未通过的 rubric 项 id",
+            "items": {
+              "type": "string"
+            },
+            "title": "Failed",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "text",
+          "verdict",
+          "score"
+        ],
+        "title": "PlanCandidate",
+        "type": "object"
+      },
+      "PlanOut": {
+        "properties": {
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "candidates": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PlanCandidate"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidates"
+          },
+          "card": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "脚本审批卡（brief / guardrails / 库存 / rubric / 候选 / recommended）",
+            "title": "Card"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "retryable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retryable"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobStatus"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan_id",
+          "brand_id",
+          "request_id",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "PlanOut",
+        "type": "object"
+      },
+      "PlanRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_uids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 500,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "限定素材范围；不给 = 该品牌全部已入库素材",
+            "title": "Asset Uids"
+          },
+          "brand_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "brief": {
+            "description": "一句话需求，如「通勤党早上 10 秒冲一杯，评论区领券」",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Brief",
+            "type": "string"
+          },
+          "duration_sec": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 600.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Sec"
+          },
+          "n": {
+            "default": 3,
+            "description": "候选脚本条数（角度互不相同）",
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "N",
+            "type": "integer"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "xiaohongshu / douyin / ...",
+            "title": "Platform"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          }
+        },
+        "required": [
+          "brand_id",
+          "brief"
+        ],
+        "title": "PlanRequest",
         "type": "object"
       },
       "RejectedCandidate": {
@@ -1701,6 +1949,33 @@
         "title": "SearchResponse",
         "type": "object"
       },
+      "ShotcardsOut": {
+        "description": "镜头卡（阶段 1）：files 键为相对路径（SHOTS.md / timeline.md / shots/NNN.md）。",
+        "properties": {
+          "asset_uid": {
+            "title": "Asset Uid",
+            "type": "string"
+          },
+          "files": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "object"
+          },
+          "shots": {
+            "title": "Shots",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "asset_uid",
+          "shots",
+          "files"
+        ],
+        "title": "ShotcardsOut",
+        "type": "object"
+      },
       "SlotChoice": {
         "properties": {
           "candidate_rank": {
@@ -1873,6 +2148,499 @@
         ],
         "title": "StageStatus",
         "type": "string"
+      },
+      "StudioOut": {
+        "properties": {
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "duration_sec": {
+            "description": "请求的时长档位",
+            "title": "Duration Sec",
+            "type": "integer"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "estimated_video_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "按分镜 AI 秒数估算的视频 token（关键帧阶段后有值）",
+            "title": "Estimated Video Tokens"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "manifest": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "出片凭证：输入哈希、模型、时间线、AI 标识、用量",
+            "title": "Manifest"
+          },
+          "max_video_tokens": {
+            "title": "Max Video Tokens",
+            "type": "integer"
+          },
+          "needs_human": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "需要人处理的原因（门禁、预算不足、脚本校验未过）",
+            "title": "Needs Human"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudioOutput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "progress": {
+            "description": "0–100，按阶段估算",
+            "title": "Progress",
+            "type": "integer"
+          },
+          "qa": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "质检结论 {passed, ...}；成片仍需人工终审",
+            "title": "Qa"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "resolution": {
+            "title": "Resolution",
+            "type": "string"
+          },
+          "retryable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retryable"
+          },
+          "script_duration_sec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Script Duration Sec"
+          },
+          "script_problems": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "脚本多轮修改后仍未通过的校验项（needs_human 时看这里）",
+            "title": "Script Problems"
+          },
+          "spent_video_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "台账里已完成的视频任务实际 token",
+            "title": "Spent Video Tokens"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "已完成的最后一步：facts / refs / script / keyframes / video / done",
+            "title": "Stage"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobStatus"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "video_model": {
+            "title": "Video Model",
+            "type": "string"
+          },
+          "video_model_id": {
+            "description": "实际调用的方舟模型 ID",
+            "title": "Video Model Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "brand_id",
+          "request_id",
+          "status",
+          "progress",
+          "duration_sec",
+          "video_model",
+          "video_model_id",
+          "resolution",
+          "max_video_tokens",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "StudioOut",
+        "type": "object"
+      },
+      "StudioOutput": {
+        "properties": {
+          "duration_sec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Sec"
+          },
+          "keyframes_object_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "关键帧拼图（停在 keyframes 门禁时给人看）",
+            "title": "Keyframes Object Key"
+          },
+          "manifest_object_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manifest Object Key"
+          },
+          "qa_object_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qa Object Key"
+          },
+          "script_object_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Script Object Key"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "subtitles_object_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitles Object Key"
+          },
+          "video_object_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Object Key"
+          }
+        },
+        "title": "StudioOutput",
+        "type": "object"
+      },
+      "StudioRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "duration_sec": {
+            "description": "成片时长档位（秒）",
+            "enum": [
+              15,
+              30,
+              60
+            ],
+            "title": "Duration Sec",
+            "type": "integer"
+          },
+          "extra": {
+            "default": "",
+            "description": "额外要求：目标人群、平台、语气",
+            "maxLength": 2000,
+            "title": "Extra",
+            "type": "string"
+          },
+          "max_video_tokens": {
+            "description": "视频生成硬预算（token）。预计超出时在生成视频前停下，状态 needs_human，不花钱",
+            "exclusiveMinimum": 0.0,
+            "maximum": 2000000.0,
+            "title": "Max Video Tokens",
+            "type": "integer"
+          },
+          "packshot_object_key": {
+            "description": "对象存储里的真实包装实拍图（jpg/png）。AI 不重绘包装，包装只用这张图合成",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Packshot Object Key",
+            "type": "string"
+          },
+          "packshot_rotate": {
+            "default": 0,
+            "description": "逆时针旋转角度，让包装文字正过来",
+            "enum": [
+              0,
+              90,
+              180,
+              270
+            ],
+            "title": "Packshot Rotate",
+            "type": "integer"
+          },
+          "product_doc_text": {
+            "description": "产品资料纯文本（卖点、禁用词、免责说明都从这里抽取，模型不会编造）",
+            "maxLength": 50000,
+            "minLength": 1,
+            "title": "Product Doc Text",
+            "type": "string"
+          },
+          "ref_object_keys": {
+            "description": "可选：对象存储里的达人 / 自有实拍参考视频，最多 3 条",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Ref Object Keys",
+            "type": "array"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "幂等键：同 brand_id + request_id 重复提交返回同一任务",
+            "title": "Request Id"
+          },
+          "resolution": {
+            "default": "720p",
+            "enum": [
+              "720p",
+              "1080p"
+            ],
+            "title": "Resolution",
+            "type": "string"
+          },
+          "stop_after": {
+            "anyOf": [
+              {
+                "enum": [
+                  "facts",
+                  "refs",
+                  "script",
+                  "keyframes",
+                  "video"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "人工门禁：跑到这一步就停（状态 needs_human），确认后调 /resume 继续。建议 keyframes",
+            "title": "Stop After"
+          },
+          "topic": {
+            "description": "选题，如「学生党宿舍的一顿热饭」",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Topic",
+            "type": "string"
+          },
+          "video_model": {
+            "default": "seedance-2.6",
+            "enum": [
+              "seedance-2.6",
+              "seedance-2.6-flash"
+            ],
+            "title": "Video Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "brand_id",
+          "topic",
+          "product_doc_text",
+          "packshot_object_key",
+          "duration_sec",
+          "max_video_tokens"
+        ],
+        "title": "StudioRequest",
+        "type": "object"
+      },
+      "StudioResume": {
+        "additionalProperties": false,
+        "properties": {
+          "max_video_tokens": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 2000000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可调高预算后继续",
+            "title": "Max Video Tokens"
+          },
+          "stop_after": {
+            "anyOf": [
+              {
+                "enum": [
+                  "facts",
+                  "refs",
+                  "script",
+                  "keyframes",
+                  "video"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "继续跑到哪一步停；不给 = 跑到成片",
+            "title": "Stop After"
+          }
+        },
+        "title": "StudioResume",
+        "type": "object"
       },
       "TaskOut": {
         "properties": {
@@ -2434,6 +3202,80 @@
         "summary": "素材详情（含检索单元、标签、合规结果）"
       }
     },
+    "/ai/assets/{asset_uid}/shotcards": {
+      "get": {
+        "operationId": "get_shotcards_ai_assets__asset_uid__shotcards_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_uid",
+            "required": true,
+            "schema": {
+              "title": "Asset Uid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShotcardsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5001 请求体校验失败"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5008 令牌缺失或错误"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5002 资源不存在"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5007 内部错误（可重试）"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "镜头卡（token 预算化的 SHOTS.md / timeline.md / shots/NNN.md）"
+      }
+    },
     "/ai/brands": {
       "post": {
         "operationId": "upsert_brand_ai_brands_post",
@@ -2505,6 +3347,173 @@
           }
         ],
         "summary": "创建 / 更新品牌档案（同 brand_id 幂等更新）"
+      }
+    },
+    "/ai/briefs/plan": {
+      "post": {
+        "operationId": "submit_plan_ai_briefs_plan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5001 请求体校验失败（时长档位、模型、预算超限等）"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5008 令牌缺失或错误"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5002 品牌 / 素材 / 任务不存在"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5003 request_id 已用于另一份不同的请求"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5007 内部错误（可重试）"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5006：retryable=false 表示服务端未配置方舟密钥（重试无用）；retryable=true 表示执行队列暂不可用"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "提交脚本规划：brief → 多视角调研 → 大纲 → N 条不同角度候选 → rubric 初评 → 审批卡"
+      }
+    },
+    "/ai/briefs/plan/{plan_id}": {
+      "get": {
+        "operationId": "get_plan_ai_briefs_plan__plan_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "title": "Plan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5001 请求体校验失败（时长档位、模型、预算超限等）"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5008 令牌缺失或错误"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5002 品牌 / 素材 / 任务不存在"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5007 内部错误（可重试）"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "查询脚本规划：审批卡与候选脚本"
       }
     },
     "/ai/compliance/check": {
@@ -3167,6 +4176,525 @@
           }
         ],
         "summary": "混合检索（dense + BM25，RRF 融合；授权在排序前过滤）"
+      }
+    },
+    "/ai/studio": {
+      "post": {
+        "operationId": "submit_studio_ai_studio_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5001 请求体校验失败（时长档位、模型、预算超限等）"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5008 令牌缺失或错误"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5002 品牌 / 素材 / 任务不存在"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5003 request_id 已用于另一份不同的请求"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5004 包装图 / 参考视频对象不存在"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5007 内部错误（可重试）"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5006：retryable=false 表示服务端未配置方舟密钥（重试无用）；retryable=true 表示执行队列暂不可用"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "提交 AI 故事短片任务（素材 + 选题 → 15/30/60 秒竖屏成片 + 出片凭证 + 质检）"
+      }
+    },
+    "/ai/studio/{job_id}": {
+      "get": {
+        "operationId": "get_studio_ai_studio__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5001 请求体校验失败（时长档位、模型、预算超限等）"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5008 令牌缺失或错误"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5002 品牌 / 素材 / 任务不存在"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5007 内部错误（可重试）"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "查询短片任务：阶段、进度、预算、门禁原因、产物与出片凭证"
+      }
+    },
+    "/ai/studio/{job_id}/keyframes": {
+      "get": {
+        "operationId": "download_studio_keyframes_ai_studio__job_id__keyframes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "image/jpeg": {}
+            },
+            "description": "关键帧拼图"
+          },
+          "307": {
+            "description": "OSS 存储：重定向到短时效签名 URL"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5001 请求体校验失败（时长档位、模型、预算超限等）"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5008 令牌缺失或错误"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5002 品牌 / 素材 / 任务不存在"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5007 内部错误（可重试）"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "下载关键帧拼图（keyframes 门禁时给人确认）"
+      }
+    },
+    "/ai/studio/{job_id}/resume": {
+      "post": {
+        "operationId": "resume_studio_ai_studio__job_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioResume"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5001 请求体校验失败（时长档位、模型、预算超限等）"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5008 令牌缺失或错误"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5002 品牌 / 素材 / 任务不存在"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5003 任务不是 needs_human / failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5007 内部错误（可重试）"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5006：retryable=false 表示服务端未配置方舟密钥（重试无用）；retryable=true 表示执行队列暂不可用"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "人工确认后继续（门禁 / 预算不足 / 失败重试）；已花的钱不会重复花"
+      }
+    },
+    "/ai/studio/{job_id}/subtitles": {
+      "get": {
+        "operationId": "download_studio_subtitles_ai_studio__job_id__subtitles_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "application/x-subrip": {}
+            },
+            "description": "SRT 字幕"
+          },
+          "307": {
+            "description": "OSS 存储：重定向到短时效签名 URL"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5001 请求体校验失败（时长档位、模型、预算超限等）"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5008 令牌缺失或错误"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5002 品牌 / 素材 / 任务不存在"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5007 内部错误（可重试）"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "下载字幕 srt"
+      }
+    },
+    "/ai/studio/{job_id}/video": {
+      "get": {
+        "operationId": "download_studio_video_ai_studio__job_id__video_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "video/mp4": {}
+            },
+            "description": "成片（本地存储直接返回文件）"
+          },
+          "307": {
+            "description": "OSS 存储：重定向到短时效签名 URL"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5001 请求体校验失败（时长档位、模型、预算超限等）"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5008 令牌缺失或错误"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5002 品牌 / 素材 / 任务不存在"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5003 任务未完成"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "E5007 内部错误（可重试）"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "下载成片 mp4"
       }
     },
     "/ai/tasks/{task_id}": {

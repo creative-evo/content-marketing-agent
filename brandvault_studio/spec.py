@@ -27,6 +27,41 @@ CHARS_PER_SEC = 2.8          # 逐句旁白实测平均 3.0 字/秒（2026-12-21
 VO_LEAD_SEC = 0.4            # 旁白在镜头开始后多久进
 NO_TEXT_MARKERS = ("不要出现任何文字", "不出现文字", "无文字")
 SHOT_ID = re.compile(r"^[A-Za-z0-9_-]{1,32}$")  # 会进文件路径，必须白名单
+
+
+@dataclasses.dataclass(frozen=True)
+class DurationProfile:
+    """成片时长档位（2026-12-28 用户要 15s / 30s / 1 分钟三个版本）。
+
+    总时长、镜头数、AI 镜头个数与秒数一起收紧：短片如果照搬 1 分钟的结构，要么塞不下，要么 AI 秒数占比过高、成本不降。
+    """
+    target: int
+    min_total: float
+    max_total: float
+    min_shots: int
+    max_shots: int
+    max_ai_shots: int
+    max_ai_sec: int
+
+    def prompt_rules(self) -> str:
+        return (f"全片 ai 镜头合计不超过 {self.max_ai_sec} 秒，ai 镜头数不超过 {self.max_ai_shots} 个。\n"
+                f"11. 总时长 {self.min_total:g}–{self.max_total:g} 秒（目标约 {self.target} 秒）；"
+                f"{self.min_shots}–{self.max_shots} 个镜头；最后一个是 endcard。")
+
+
+DURATION_PROFILES = {
+    15: DurationProfile(15, 13.0, 18.0, 3, 5, 2, 10),
+    30: DurationProfile(30, 26.0, 35.0, 5, 7, 3, 15),
+    60: DurationProfile(60, 45.0, 65.0, 8, 12, 5, 30),
+}
+
+
+def duration_profile(target: int | None) -> DurationProfile | None:
+    if target is None:
+        return None
+    if target not in DURATION_PROFILES:
+        raise ValueError(f"时长档位须为 {sorted(DURATION_PROFILES)} 秒之一，现为 {target}")
+    return DURATION_PROFILES[target]
 MAX_REAL_SEC = 8.0
 MAX_CLAIM_VO_SHOTS = 2       # 旁白不是卖点清单：最多 2 句旁白带卖点，其余讲人和感受
 MAX_HEADLINE_CHARS = 12      # 结尾卡口号一行放得下，折行会压到引导语
@@ -147,9 +182,15 @@ def _all_text(script: Script) -> list[tuple[str, str]]:
 
 
 def validate_script(script: Script, facts: ProductFacts, refs: dict[str, dict] | None = None,
-                    min_total: float = 30.0, max_total: float = 90.0, max_ai_sec: int | None = None) -> list[str]:
-    """返回问题清单（中文、可直接回喂给模型）；空列表 = 通过。"""
+                    min_total: float = 30.0, max_total: float = 90.0, max_ai_sec: int | None = None,
+                    profile: DurationProfile | None = None) -> list[str]:
+    """返回问题清单（中文、可直接回喂给模型）；空列表 = 通过。
+
+    profile：时长档位；给了就用它的总时长 / 镜头数 / AI 个数与秒数上限（max_ai_sec 取两者较小值）。"""
     refs = refs or {}
+    if profile is not None:
+        min_total, max_total = profile.min_total, profile.max_total
+        max_ai_sec = profile.max_ai_sec if max_ai_sec is None else min(max_ai_sec, profile.max_ai_sec)
     errs: list[str] = []
     if not script.shots:
         return ["shots 为空"]
@@ -238,6 +279,12 @@ def validate_script(script: Script, facts: ProductFacts, refs: dict[str, dict] |
         if s.type == "endcard" and s.headline and facts.cta and s.headline.strip() == facts.cta.strip():
             errs.append(f"{p}：headline 写品牌口号，不要和引导语 cta 重复（cta 已自动显示）")
     ai_sec = sum(s.duration for s in script.shots if s.type == "ai")
+    if profile is not None:
+        n_ai = sum(1 for s in script.shots if s.type == "ai")
+        if not (profile.min_shots <= len(script.shots) <= profile.max_shots):
+            errs.append(f"{profile.target} 秒版要 {profile.min_shots}–{profile.max_shots} 个镜头，现在 {len(script.shots)} 个")
+        if n_ai > profile.max_ai_shots:
+            errs.append(f"{profile.target} 秒版 ai 镜头最多 {profile.max_ai_shots} 个，现在 {n_ai} 个：其余改成 still")
     if max_ai_sec is not None and ai_sec > max_ai_sec:
         errs.append(f"ai 镜头合计 {ai_sec:g} 秒，超出本片预算允许的 {max_ai_sec} 秒：把不需要真实运动的 ai 镜头改成 still，"
                     "或缩短到 4 秒")

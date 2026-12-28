@@ -201,6 +201,43 @@ GET /ai/edit-batches/{batch_id}       # 每条变体的 status / progress / outp
 - 文案命中品牌禁用词 → 整批 422 `E5010`（单条 `/ai/edits` 的 `caption` 也一样拦）。音轨方案不合法 → 整批拒绝，`message` 写明第几套。
 - 数据回流时把 `factors` 和平台指标一起存，就能回答「哪个开头完播率高」。
 
+## 4.6 AI 故事短片 `/ai/studio` 与脚本规划 `/ai/briefs/plan`（12/28 新增）
+
+**这两个接口是新增的，SparkRise 侧 `common/providers/brandvault.py` 的 `BrandvaultClient` 目前还没有对应方法**，联调前需要加（照 `submit_edit` / `get_edit` 的写法，错误分类不用改：503 + `retryable=false` 归 POLICY_MISSING 一类更准确，见下）。字段见 `api-contract.md` §12。
+
+```python
+# AI 故事短片：素材（包装图、可选参考视频）先按现有流程放进 brandvault 对象存储 / 或走 ingest 的 object_key
+job = (await http.post("/ai/studio", json={
+    "brand_id": brand_id, "request_id": f"sr-studio-{task_id}",
+    "topic": "学生党宿舍的一顿热饭",
+    "product_doc_text": product_doc,                 # 产品资料纯文本
+    "packshot_object_key": "uploads/b1/pack.jpg",
+    "ref_object_keys": ["uploads/b1/ref1.mp4"],      # 可选
+    "duration_sec": 30,                              # 15 / 30 / 60
+    "video_model": "seedance-2.6",                   # 或 seedance-2.6-flash
+    "max_video_tokens": 300_000,                     # 硬预算
+    "stop_after": "keyframes",                       # 建议：先看关键帧
+})).json()                                           # 202
+while job["status"] in ("queued", "running"):
+    await asyncio.sleep(5)
+    job = (await http.get(f"/ai/studio/{job['job_id']}")).json()
+if job["status"] == "needs_human":
+    # 门禁 / 预算不足 / 脚本校验未过：把 /ai/studio/{id}/keyframes 给人看，确认后
+    job = (await http.post(f"/ai/studio/{job['job_id']}/resume", json={})).json()
+    ...  # 继续轮询到 done
+# done：GET /ai/studio/{id}/video（本地回文件；OSS 时 307，跟 B09 一样处理），job["manifest"] 是出片凭证
+
+# 脚本规划
+plan = (await http.post("/ai/briefs/plan", json={"brand_id": brand_id, "brief": "通勤党早上十秒冲一杯，评论区领券",
+                                                 "n": 3, "platform": "xiaohongshu", "duration_sec": 15})).json()
+# 轮询 GET /ai/briefs/plan/{plan_id} 到 done，plan["card"]["recommended"] 是推荐候选
+```
+
+注意：
+- 一条 30 秒 720p 片的视频成本约 22 万 token（AI 镜头 10 秒），出片耗时 5–15 分钟；轮询间隔建议 5–10 秒，超时建议 ≥30 分钟。
+- `503 E5006 retryable=false` 是我们没配方舟密钥，重试没用，应当提示运维；`retryable=true` 才是临时不可用。
+- 任务 failed 且 message 以 `ModelNotOpen` 开头：该模型（多半是 flash）没在方舟控制台开通。
+
 ## 5. 我们这边的配置（环境变量）
 
 | 变量 | 默认 | 说明 |

@@ -13,7 +13,7 @@ import subprocess
 import zipfile
 from typing import Any
 
-from .spec import ProductFacts, Script, hits_forbidden, script_schema_hint, validate_script
+from .spec import DurationProfile, ProductFacts, Script, hits_forbidden, script_schema_hint, validate_script
 
 # --------------------------------------------------------------------------- 读文档
 
@@ -173,6 +173,19 @@ SCRIPT_SYSTEM = """你是获奖的短视频导演，擅长有故事、有品质�
     氛围空镜、成品展示、处境交代这类静态画面用 type=still（关键帧 + 缓推运镜，2.5–5 秒，只要 keyframe_prompt）；
     全片 ai 镜头合计不超过 30 秒，ai 镜头数不超过 5 个。
 11. 总时长 45–65 秒；8–12 个镜头；最后一个是 endcard。"""
+DEFAULT_RULES_TAIL = "全片 ai 镜头合计不超过 30 秒，ai 镜头数不超过 5 个。\n11. 总时长 45–65 秒；8–12 个镜头；最后一个是 endcard。"
+
+
+def script_system(profile: DurationProfile | None = None) -> str:
+    """按时长档位替换第 10 条末尾与第 11 条；短片另加一句结构提示（范例是 1 分钟版，别照搬镜头数）。"""
+    if profile is None:
+        return SCRIPT_SYSTEM
+    out = SCRIPT_SYSTEM.replace(DEFAULT_RULES_TAIL, profile.prompt_rules())
+    if profile.target < 45:
+        out += (f"\n12. 这是 {profile.target} 秒短版：范例是 1 分钟版，只学手法，不要照搬镜头数。"
+                "保留「钩子 → 处境一句话 → 产品出场（packshot）→ 结尾卡」主干；人物处境用 1 个镜头交代，"
+                "制作过程挑最馋的 1 个瞬间；每个镜头的旁白更短，可以有镜头不配旁白。")
+    return out
 
 EXAMPLE = {
     "title": "九点半的咖喱", "subtitle": "一个人的深夜，也值得好好吃饭",
@@ -216,11 +229,15 @@ def _brief(topic: str, facts: ProductFacts, refs: dict[str, dict], extra: str, m
 
 
 def write_script(client, topic: str, facts: ProductFacts, refs: dict[str, dict], extra: str = "",
-                 max_rounds: int = 4, log: list | None = None, max_ai_sec: int | None = None) -> tuple[Script, list[str]]:
+                 max_rounds: int = 4, log: list | None = None, max_ai_sec: int | None = None,
+                 profile: DurationProfile | None = None) -> tuple[Script, list[str]]:
     """写脚本 → 机器校验 → 把错误回喂修改。返回（脚本, 最后一轮剩余问题）；剩余问题非空时调用方应停下给人看。"""
     log = log if log is not None else []
+    if profile is not None:
+        max_ai_sec = profile.max_ai_sec if max_ai_sec is None else min(max_ai_sec, profile.max_ai_sec)
+    system = script_system(profile)
     prompt = _brief(topic, facts, refs, extra, max_ai_sec)
-    reply = client.chat(prompt, system=SCRIPT_SYSTEM, max_tokens=6000, temperature=0.8)
+    reply = client.chat(prompt, system=system, max_tokens=6000, temperature=0.8)
     from brandvault_adapters.ark import parse_json_reply
 
     errs: list[str] = ["未解析"]
@@ -228,7 +245,7 @@ def write_script(client, topic: str, facts: ProductFacts, refs: dict[str, dict],
     for rnd in range(max_rounds):
         try:
             script = Script.from_dict(parse_json_reply(reply))
-            errs = validate_script(script, facts, refs, max_ai_sec=max_ai_sec)
+            errs = validate_script(script, facts, refs, max_ai_sec=max_ai_sec, profile=profile)
         except (ValueError, TypeError) as exc:
             errs = [f"JSON 无法解析或字段类型不对：{exc}"]
         log.append({"round": rnd + 1, "errors": errs})
@@ -236,7 +253,7 @@ def write_script(client, topic: str, facts: ProductFacts, refs: dict[str, dict],
             break
         fix = ("上一版分镜没通过校验，问题如下，逐条修正后输出完整 JSON（不要解释）：\n- " + "\n- ".join(errs)
                + "\n\n上一版：\n" + reply[:12000])
-        reply = client.chat(prompt + "\n\n" + fix, system=SCRIPT_SYSTEM, max_tokens=6000, temperature=0.4)
+        reply = client.chat(prompt + "\n\n" + fix, system=system, max_tokens=6000, temperature=0.4)
     if script is None:
         raise ValueError("脚本生成失败：" + "；".join(errs))
     return script, errs

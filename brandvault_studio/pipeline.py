@@ -24,7 +24,7 @@ from .ledger import Ledger, file_digest, job_key
 from brandvault_adapters.ark import ArkError
 
 from .producer import Producer, media_duration
-from .spec import VO_LEAD_SEC, ProductFacts, Script, dump_json, load_json, validate_script
+from .spec import VO_LEAD_SEC, ProductFacts, Script, dump_json, duration_profile, load_json, validate_script
 
 log = logging.getLogger("brandvault.studio")
 STOPS = ("facts", "refs", "script", "keyframes", "video")
@@ -91,8 +91,10 @@ def fit_voiceovers(script: Script, vo: dict[str, dict], workdir: str) -> list[di
 def run(client, *, topic: str, product_doc: str, packshot: str, refs: list[str], out_dir: str,
         stop_after: str | None = None, packshot_rotate: int = 0, extra: str = "", model_review: bool = True,
         autofix: bool = True, max_workers: int = 8, resolution: str = "1080p",
-        max_video_tokens: int | None = None) -> dict[str, Any]:
-    """max_video_tokens：视频预算闸门。生成视频前按秒数估算，超出就停下交给人（不花钱）。"""
+        max_video_tokens: int | None = None, target_sec: int | None = None) -> dict[str, Any]:
+    """max_video_tokens：视频预算闸门。生成视频前按秒数估算，超出就停下交给人（不花钱）。
+    target_sec：时长档位 15 / 30 / 60（None = 原 1 分钟规则，兼容旧项目目录）。"""
+    profile = duration_profile(target_sec)
     if stop_after and stop_after not in STOPS:
         raise ValueError(f"stop_after 须为 {STOPS}")
     os.makedirs(out_dir, exist_ok=True)
@@ -125,17 +127,19 @@ def run(client, *, topic: str, product_doc: str, packshot: str, refs: list[str],
     # 3. 脚本（机器校验 + 回喂修改）
     script_path = os.path.join(out_dir, "script.json")
     max_ai_sec = int(max_video_tokens // VIDEO_TOKENS_PER_SEC[resolution]) if max_video_tokens else None
-    sdeps = hashlib.sha256(json.dumps([topic, extra, _deps_of(facts_path), _deps_of(refs_path), max_ai_sec],
-                                      ensure_ascii=False).encode()).hexdigest()[:16]
+    sdeps_in = [topic, extra, _deps_of(facts_path), _deps_of(refs_path), max_ai_sec]
+    if profile is not None:  # 旧项目（无档位）的依赖哈希保持不变，不触发重写脚本
+        sdeps_in.append(profile.target)
+    sdeps = hashlib.sha256(json.dumps(sdeps_in, ensure_ascii=False).encode()).hexdigest()[:16]
     if os.path.exists(script_path) and _deps_of(script_path) == sdeps:  # 人可能改过：保留并重新校验
         script = Script.from_dict(load_json(script_path))
-        residual = validate_script(script, facts, ref_info, max_ai_sec=max_ai_sec)
+        residual = validate_script(script, facts, ref_info, max_ai_sec=max_ai_sec, profile=profile)
     else:
         if os.path.exists(script_path):  # 上游输入变了：旧脚本留底再重写
             os.replace(script_path, script_path + f".{int(datetime.datetime.now().timestamp())}.bak")
         plan_log: list = []
         script, residual = planner.write_script(client, topic, facts, ref_info, extra=extra, log=plan_log,
-                                                max_ai_sec=max_ai_sec)
+                                                max_ai_sec=max_ai_sec, profile=profile)
         dump_json(script.to_dict(), script_path)
         with open(script_path + ".deps", "w", encoding="utf-8") as fh:
             fh.write(sdeps)

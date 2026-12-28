@@ -56,6 +56,10 @@ def create_app(service: BrandvaultService | None = None, settings: Settings | No
             from .edits import edit_service
 
             edit_service(holder["svc"])  # 启动即恢复未完成的剪辑任务
+            from .studio import plan_service, studio_service
+
+            studio_service(holder["svc"])  # 同上：未完成的短片 / 规划任务重新入队（台账保证不重复付费）
+            plan_service(holder["svc"])
         try:
             yield
         finally:
@@ -150,6 +154,9 @@ def create_app(service: BrandvaultService | None = None, settings: Settings | No
     from . import edit_routes
 
     edit_routes.register(app, svc, deps)  # /ai/edits*：剪辑出片（契约 §10）
+    from . import studio_routes
+
+    studio_routes.register(app, svc, deps)  # /ai/studio*、/ai/briefs/plan*：AI 短片与脚本规划（契约 §12）
 
     def custom_openapi() -> dict:
         """去掉 FastAPI 自动加的 422 HTTPValidationError：本服务校验失败统一返回 400 E5001。"""
