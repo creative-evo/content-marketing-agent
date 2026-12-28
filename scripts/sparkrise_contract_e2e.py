@@ -2,7 +2,11 @@
 
 用法（在 sparkrise/backend 的 venv 里跑，brandvault 先起好，素材 HTTP 服务在 127.0.0.1:8099 提供 clip.mp4）：
   .venv/bin/python scripts/sparkrise_contract_e2e.py http://127.0.0.1:8080 <token> <含 clip.mp4 的目录>
-2026-12-28 对 sparkrise main 91a2404：16/16 通过。
+环境变量：E2E_BRAND（每次用新品牌，素材按内容哈希归属品牌）、E2E_SOURCE_URL（OSS 预签名地址）、
+E2E_DOWNLOAD_PREFIX（如 https://sparkrise-assets.oss-cn-shanghai.aliyuncs.com/brandvault/）、
+SSL_CERT_FILE=系统 CA 包 + server.crt 的合并文件（只给 server.crt 会让 OSS 下载校验失败）。
+每次需要内容不同的 clip.mp4（同一文件不能跨品牌）。
+2026-12-28 对 sparkrise main 91a2404：本地存储 16/16；切 OSS 后对线上 https://47.103.201.248 16/16。
 """
 import asyncio, hashlib, json, os, sys, time
 from types import SimpleNamespace
@@ -15,6 +19,7 @@ BASE, TOKEN, MEDIA = sys.argv[1], sys.argv[2], sys.argv[3]
 settings = SimpleNamespace(brandvault_base_url=BASE, brandvault_api_token=SecretStr(TOKEN), brandvault_timeout_seconds=60.0,
                            brandvault_download_prefix=os.environ.get("E2E_DOWNLOAD_PREFIX", ""), brandvault_render_poll_seconds=0.5, brandvault_render_timeout_seconds=300.0)
 results = []
+BRAND = os.environ.get("E2E_BRAND", "brand-e2e")
 def ok(name, cond, detail=""):
     results.append((name, bool(cond), detail)); print(("PASS " if cond else "FAIL ") + name, detail if not cond else "")
 
@@ -25,13 +30,13 @@ class MemStorage:
 async def main():
     c = BrandvaultClient(settings)
     h = await c.health(); ok("B00 health", h.get("status") in ("ok", "healthy") or h, json.dumps(h)[:200])
-    brand_row = {"brand_id": "brand-e2e", "display_name": "怪兽出动", "slogan": "下班也好好吃饭", "tone_tags": '["温暖"]',
+    brand_row = {"brand_id": BRAND, "display_name": "怪兽出动", "slogan": "下班也好好吃饭", "tone_tags": '["温暖"]',
                  "target_audience": "上班族", "banned_words": '{"zh":["最便宜"],"en":[]}', "brand_colors": '[{"main":"#FF8800"}]'}
-    b = await c.upsert_brand(brand_payload(brand_row)); ok("B01 upsert_brand", b.get("brand_id") == "brand-e2e", json.dumps(b)[:200])
+    b = await c.upsert_brand(brand_payload(brand_row)); ok("B01 upsert_brand", b.get("brand_id") == BRAND, json.dumps(b)[:200])
     lic = effective_license({"license_id": "lic-1", "status": "valid", "commercial": 1, "channels": '["douyin","xiaohongshu"]',
                              "valid_from": "2026-01-01", "valid_until": "2027-12-31"}, {"asset_id": "a1"})
     sha = hashlib.sha256(open(f"{MEDIA}/clip.mp4", "rb").read()).hexdigest()
-    body = {"brand_id": "brand-e2e", "object_key": ingest_object_key(tenant_id="t1", asset_id="a1", version_id="v1", source_key="raw/clip.mp4"),
+    body = {"brand_id": BRAND, "object_key": ingest_object_key(tenant_id="t1", asset_id=BRAND, version_id="v1", source_key="raw/clip.mp4"),
             "sha256": sha, "source_url": os.environ.get("E2E_SOURCE_URL", "http://127.0.0.1:8099/clip.mp4?X-Amz-Signature=abc"), "tags_manual": ["咖喱", "宿舍"],
             "mime": "video/mp4", "license": lic}
     acc = await c.ingest(body); ok("B02 ingest 202", acc.get("asset_uid") == "ast_" + sha[:32] and acc.get("task_id"), json.dumps(acc)[:300])
@@ -42,18 +47,18 @@ async def main():
         await asyncio.sleep(0.5)
     ok("B03 task done", t.get("status") == "done", json.dumps(t)[:400])
     a = await c.get_asset(uid); ok("B04 get_asset", a.get("asset_uid") == uid, json.dumps(a)[:300])
-    s = await c.search({"query": "咖喱", "top_k": 10, "brand_id": "brand-e2e", "channel": "douyin", "kind": "shot"})
+    s = await c.search({"query": "咖喱", "top_k": 10, "brand_id": BRAND, "channel": "douyin", "kind": "shot"})
     hits = s.get("hits") or []
     ok("B05 search hits with time coords", hits and all(k in hits[0] for k in ("asset_uid", "chunk_id", "kind", "start_ts", "end_ts", "score")),
        json.dumps(s, ensure_ascii=False)[:500])
-    cc = await c.check_compliance({"brand_id": "brand-e2e", "text": "全网最便宜的咖喱"})
+    cc = await c.check_compliance({"brand_id": BRAND, "text": "全网最便宜的咖喱"})
     ok("B06 compliance", isinstance(cc.get("violations"), list) and cc["violations"], json.dumps(cc, ensure_ascii=False)[:300])
     # B07–B10：SparkRise 真实渲染适配器（含其全部时间线 / 来源 / 字幕校验）
     storage = MemStorage(); persisted = []
     adapter = BrandvaultRenderAdapter(settings, client=c, storage=storage)
     async def persist(eid): persisted.append(eid)
     snap = {"target_duration": 6, "ratio": "9:16", "channel": "douyin",
-            "_trusted": {"brand_id": "brand-e2e", "cost_points": 10, "asset_uids": [uid],
+            "_trusted": {"brand_id": BRAND, "cost_points": 10, "asset_uids": [uid],
                          "script_snapshot": {"storyboard": [{"visual": "咖喱", "voiceover": "宿舍十点，来碗热咖喱", "duration": 3},
                                                             {"visual": "咖喱特写", "voiceover": "", "duration": 3}]}}}
     try:
@@ -68,7 +73,7 @@ async def main():
         ok("B07-B10 render adapter", False, f"{type(e).__name__}: {e}")
     # B11/B12 批量
     try:
-        bb = await c.submit_batch({"brand_id": "brand-e2e", "request_id": "batch-e2e-1", "variant_count": 2,
+        bb = await c.submit_batch({"brand_id": BRAND, "request_id": "batch-e2e-1", "variant_count": 2,
                                    "slots": [{"name": "hook", "query": "咖喱", "duration_sec": 2.0, "captions": ["宿舍十点", "来碗热咖喱"]},
                                              {"name": "product", "query": "咖喱", "duration_sec": 2.0}], "channel": "douyin", "resolution": "720x1280"})
         ok("B11 submit_batch", bb.get("batch_id"), json.dumps(bb, ensure_ascii=False)[:400])
@@ -87,7 +92,7 @@ async def main():
     except DependencyUnavailableError: ok("401 → DependencyUnavailable", True)
     try: await c.get_edit("edt_doesnotexist"); ok("404", False)
     except NotFoundError: ok("404 → NotFound", True)
-    try: await c.submit_edit({"brand_id": "brand-e2e", "clips": [{"asset_uid": "ast_" + "0"*32, "duration_sec": 2}]}); ok("422 E5010", False)
+    try: await c.submit_edit({"brand_id": BRAND, "clips": [{"asset_uid": "ast_" + "0"*32, "duration_sec": 2}]}); ok("422 E5010", False)
     except (ValidationError, NotFoundError) as e: ok("unusable asset → Validation/NotFound", True, str(e))
     print(json.dumps({"passed": sum(r[1] for r in results), "total": len(results)}))
 

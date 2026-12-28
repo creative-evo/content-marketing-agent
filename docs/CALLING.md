@@ -9,7 +9,7 @@
 |---|---|
 | Base URL | `https://47.103.201.248`（SparkRise 配 `SPARKRISE_BRANDVAULT_BASE_URL`） |
 | 鉴权 | 每个 `/ai/*` 请求带 `Authorization: Bearer <令牌>`。令牌只在服务器 `/etc/brandvault/secrets/brandvault_api_token` 里，**线下单独给，不发群** |
-| 证书 | 目前是自签证书（CN/IP = 47.103.201.248）。httpx 默认会校验证书，二选一：① 把服务器上的 `/etc/brandvault/tls/server.crt` 加入信任（`SSL_CERT_FILE` 或 `verify="server.crt"`）；② 换域名 + 正式证书（推荐上线前做） |
+| 证书 | 目前是自签证书（CN/IP = 47.103.201.248）。httpx 默认会校验证书，二选一：① 把 `server.crt` **追加**到系统 CA 包后再用（`cat $(python -c "import certifi;print(certifi.where())") server.crt > ca-bundle.pem`，`SSL_CERT_FILE=ca-bundle.pem`）；**不要让 `SSL_CERT_FILE` 只指向 server.crt**——那会替换掉全部系统 CA，成片 307 跳到 OSS 时证书校验失败（表现为「成片下载失败（ConnectError）」）；② 换域名 + 正式证书（推荐上线前做） |
 
 公网只开放 `/ai/*` 和 `/healthz`，`/docs`、`/openapi.json` 不对外。
 
