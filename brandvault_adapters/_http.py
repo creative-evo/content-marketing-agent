@@ -50,7 +50,9 @@ def request_json(
             if not retryable:
                 raise last from None
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
-            last = RemoteError(0, "NetworkError", type(e).__name__, True)
+            # 带上原因（超时 / 拒绝连接 / SSL），不带 URL 与请求体——之前只有类名，2026-12-28 排查时看不出是哪种网络错
+            reason = getattr(e, "reason", None) or e
+            last = RemoteError(0, "NetworkError", f"{type(e).__name__}: {type(reason).__name__} {str(reason)[:120]}", True)
         if attempt < max_attempts:
             sleep(backoff * (2 ** (attempt - 1)))
     assert last is not None
