@@ -127,9 +127,15 @@ def run(client, *, topic: str, product_doc: str, packshot: str, refs: list[str],
     # 3. 脚本（机器校验 + 回喂修改）
     script_path = os.path.join(out_dir, "script.json")
     max_ai_sec = int(max_video_tokens // VIDEO_TOKENS_PER_SEC[resolution]) if max_video_tokens else None
-    sdeps_in = [topic, extra, _deps_of(facts_path), _deps_of(refs_path), max_ai_sec]
-    if profile is not None:  # 旧项目（无档位）的依赖哈希保持不变，不触发重写脚本
-        sdeps_in.append(profile.target)
+    if profile is not None:
+        # 有档位时预算只用来收紧 AI 秒数，不进脚本依赖：继续任务时调高 / 调低预算不会丢掉已审过的脚本与关键帧
+        # （2026-12-28 审查 B1：原来调预算会重写脚本、重出关键帧，并绕过关键帧门禁直接出片）。
+        # 新预算装不下旧脚本时由下面的重新校验报出来，停给人处理，不自动重写。
+        if max_ai_sec is not None:
+            max_ai_sec = min(max_ai_sec, profile.max_ai_sec)
+        sdeps_in = [topic, extra, _deps_of(facts_path), _deps_of(refs_path), "profile", profile.target]
+    else:  # 旧项目（无档位）的依赖哈希保持不变
+        sdeps_in = [topic, extra, _deps_of(facts_path), _deps_of(refs_path), max_ai_sec]
     sdeps = hashlib.sha256(json.dumps(sdeps_in, ensure_ascii=False).encode()).hexdigest()[:16]
     if os.path.exists(script_path) and _deps_of(script_path) == sdeps:  # 人可能改过：保留并重新校验
         script = Script.from_dict(load_json(script_path))

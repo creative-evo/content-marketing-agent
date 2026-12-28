@@ -204,6 +204,52 @@ class StudioApiTest(unittest.TestCase):
         r = self.client.post("/ai/briefs/plan", json={"brand_id": "b1", "brief": "推冷萃"}, headers=self.h)
         self.assertEqual((r.status_code, r.json()["error_code"], r.json()["retryable"]), (503, "E5006", False))
 
+    def test_resume_with_higher_budget_keeps_script_and_gate(self):
+        """审查 B1 回归：停在关键帧后调高预算继续，不得重写脚本 / 重出关键帧。"""
+        self.fake.script_replies = [script30()]
+        r = self.client.post("/ai/studio", json=self.body(stop_after="keyframes", max_video_tokens=250_000), headers=self.h)
+        jid = r.json()["job_id"]
+        self.assertEqual(self.wait(f"/ai/studio/{jid}")["stage"], "keyframes")
+        chats = len([1 for m, p, b in self.fake.requests if p.endswith("/chat/completions")])
+        images = len([1 for m, p, b in self.fake.requests if p.endswith("/images/generations")])
+        r = self.client.post(f"/ai/studio/{jid}/resume", json={"stop_after": "keyframes", "max_video_tokens": 600_000},
+                             headers=self.h)
+        self.assertEqual(r.status_code, 202, r.text)
+        d = self.wait(f"/ai/studio/{jid}")
+        self.assertEqual((d["status"], d["stage"]), ("needs_human", "keyframes"), d)
+        work = os.path.join(self.env["BRANDVAULT_STUDIO_ROOT"], jid)
+        self.assertEqual([f for f in os.listdir(work) if f.startswith("script.json.") and f.endswith(".bak")], [])
+        self.assertEqual(len([1 for m, p, b in self.fake.requests if p.endswith("/images/generations")]), images)
+        self.assertEqual(self.video_models(), [])
+        # 文本调用只允许是评审类（不重写脚本）：脚本请求带 SCRIPT 系统提示
+        from brandvault_studio.planner import SCRIPT_SYSTEM
+        script_calls = [b for m, p, b in self.fake.requests if p.endswith("/chat/completions")
+                        and SCRIPT_SYSTEM[:20] in json.dumps(b, ensure_ascii=False)]
+        self.assertEqual(len(script_calls), 1, chats)
+
+    def test_global_daily_budget_and_queue_cap(self):
+        """审查 B2：日预算按申报累计，超出 429 E5011（不可重试）；排队上限 429 E5012。"""
+        self.svc._studio.daily_video_tokens = 500_000
+        self.fake.script_replies = [script30()] * 3
+        r = self.client.post("/ai/studio", json=self.body(request_id="q1", stop_after="facts", max_video_tokens=300_000),
+                             headers=self.h)
+        self.assertEqual(r.status_code, 202, r.text)
+        self.wait(f"/ai/studio/{r.json()['job_id']}")
+        r = self.client.post("/ai/studio", json=self.body(request_id="q2", max_video_tokens=300_000), headers=self.h)
+        self.assertEqual((r.status_code, r.json()["error_code"], r.json()["retryable"]), (429, "E5011", False))
+        # 同 request_id 重提不占新额度
+        r = self.client.post("/ai/studio", json=self.body(request_id="q1", stop_after="facts", max_video_tokens=300_000),
+                             headers=self.h)
+        self.assertEqual(r.status_code, 202, r.text)
+        # resume 调高预算也受日上限约束
+        r = self.client.post(f"/ai/studio/{r.json()['job_id']}/resume", json={"max_video_tokens": 600_000}, headers=self.h)
+        self.assertEqual((r.status_code, r.json()["error_code"]), (429, "E5011"))
+        self.svc._studio.daily_video_tokens = 10_000_000
+        self.svc._studio.max_active = 0
+        r = self.client.post("/ai/studio", json=self.body(request_id="q3", max_video_tokens=100_000), headers=self.h)
+        self.assertEqual((r.status_code, r.json()["error_code"], r.json()["retryable"]), (429, "E5012", True))
+        self.assertEqual(self.video_models(), [])
+
     def test_keyframe_gate_resume_with_flash(self):
         """门禁停在关键帧（不花视频钱）→ 人工确认后 resume → 出片；flash 别名映射到 flash 模型 ID。"""
         self.fake.script_replies = [script30()]

@@ -28,9 +28,11 @@ curl --cacert server.crt -H "Authorization: Bearer $TOKEN" https://47.103.201.24
 |---|---|---|---|
 | 400 | E5001 | 参数不合法（字段校验、URL 不在白名单） | 改请求，不要重试 |
 | 401 | E5008 | 令牌错 | 修配置 |
-| 404 | E5002 | 对象不存在 | 不重试 |
+| 404 | E5002 | 资源不存在（品牌 / 任务 / 素材） | 不重试 |
 | 409 | E5003 | 同 `request_id` 但请求内容不同 / 状态不允许 | 换 request_id 或先查状态 |
-| 422 | E5004 / E5010 | 源文件取不到；素材不能用于出片（无授权、渠道不符、禁用词） | 不重试，把 message 给用户 |
+| 422 | E5004 / E5010 | 源文件或对象取不到（预签名过期、对象不存在）；素材不能用于出片（无授权、渠道不符、禁用词） | 不重试，把 message 给用户 |
+| 429 | E5011 | AI 短片今日视频预算已用完（按 UTC 自然日，默认 300 万 token） | 不重试，次日或联系管理员调额 |
+| 429 | E5012 | AI 短片排队已满（默认同时 6 个） | 稍后重试 |
 | 503 | E5006 | 依赖暂时不可用（`retryable` 为 true 时可退避重试；未配方舟 Key 时为 false） | 看 `retryable` |
 
 - **异步任务**：提交返回 202 + ID，之后 GET 轮询（建议 2 秒一次）。终态：入库 / 剪辑是 `done`、`failed`；AI 短片多一个 `needs_human`（门禁或预算停下，等人确认）。
@@ -119,19 +121,27 @@ POST /ai/studio
 | `ref_urls` / `ref_object_keys` | 可选，达人 / 自有实拍参考视频，合计 ≤3 |
 | `duration_sec` | 15 / 30 / 60 |
 | `video_model` | `seedance-2.6`（默认）或 `seedance-2.6-flash` |
-| `max_video_tokens` | **硬预算**。预计超出就在生成视频前停下（`needs_human`），一分钱不花 |
-| `stop_after` | 人工门禁，建议 `keyframes`：先看关键帧（几乎不花钱），满意再 `POST /ai/studio/{job_id}/resume` 继续 |
+| `max_video_tokens` | **视频硬预算**（上限 200 万）。预计超出就在生成视频前停下（`needs_human`），不提交视频任务。脚本、关键帧、配音的费用不在此预算内（单条约几千到几万 token） |
+| `stop_after` | 人工门禁，建议 `keyframes`：先看关键帧（只花文本和生图的钱，不花视频钱），满意再 `POST /ai/studio/{job_id}/resume` 继续 |
 
 响应关键字段：`status`（queued / running / needs_human / done / failed）、`stage`、`progress`、`estimated_video_tokens`、`spent_video_tokens`、`needs_human`（原因）、`qa`（质检结论，成片仍需人工终审）、`output.*_object_key`、`manifest`。
 
 ```bash
-# 看关键帧 → 继续出片（可同时调高预算）
+# 看关键帧 → 继续出片。resume 可带 max_video_tokens 调整预算：已审过的脚本和关键帧保留不重做；
+# 新预算装不下原脚本时会停在 needs_human，不会自动重写。调高的预算计入今日额度。
 curl --cacert server.crt -H "$H" -o kf.jpg $B/ai/studio/$JOB/keyframes
 curl --cacert server.crt -H "$H" -H 'Content-Type: application/json' $B/ai/studio/$JOB/resume -d '{"stop_after":null}'
 curl --cacert server.crt -H "$H" -o final.mp4 $B/ai/studio/$JOB/video
 ```
 
 耗时参考（720p）：15 秒版约 3–5 分钟，60 秒版约 8–12 分钟。中断后 `resume` 会续跑，已付费的步骤不重复付费。
+
+几种 `needs_human` 怎么处理：
+- 停在门禁（`stage` = 你给的 `stop_after`）→ 人看完后 `resume`。
+- 预算不足（`needs_human` 写明还差多少）→ `resume` 带更大的 `max_video_tokens`。
+- 脚本多轮修改仍未过校验（`script_problems` 非空）→ 目前接口改不了脚本，换个 `topic`/`extra` 重新提交，或找 AI 侧人工改。
+- 成片已出但质检没过（`stage`=`done`、`qa.passed`=false）→ `/video` 可下载，需人工决定是否采用。
+- 同一 `request_id` 重提时，预签名 URL 只比较路径（签名参数不算），所以 URL 过期后重新签名、原样重提即可重试失败任务。
 
 ### 4.4 脚本规划（新）
 

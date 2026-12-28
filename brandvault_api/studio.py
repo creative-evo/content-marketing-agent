@@ -121,9 +121,21 @@ class JobStore:
             return cur.rowcount == 1
 
 
+def _strip_query(v: Any) -> Any:
+    if isinstance(v, str) and v.startswith(("http://", "https://")):
+        return v.split("?", 1)[0]
+    return v
+
+
 def _hash(model) -> str:
-    return hashlib.sha256(json.dumps(model.model_dump(mode="json"), sort_keys=True, ensure_ascii=False)
-                          .encode("utf-8")).hexdigest()
+    """幂等哈希。预签名 URL 只取到路径：同一文件重新签名后重提同一 request_id 不算「不同请求」（审查应修 2）。"""
+    d = model.model_dump(mode="json")
+    for k in ("packshot_url",):
+        if k in d:
+            d[k] = _strip_query(d[k])
+    if "ref_urls" in d:
+        d["ref_urls"] = [_strip_query(u) for u in d["ref_urls"]]
+    return hashlib.sha256(json.dumps(d, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
 def ark_key_problem(env: dict[str, str]) -> str | None:
@@ -142,9 +154,12 @@ def _no_key(msg: str) -> errors.ApiError:
     return errors.ApiError(503, "E5006", msg, False)  # 配置问题：重试没用
 
 
+_PATH_RE = __import__("re").compile(r"(/[\w.\-]+){2,}")
+
+
 def _ark_failure(exc) -> tuple[str, str, bool]:
     msg = f"{exc.code}: {exc.message}" + (f"（{exc.hint}）" if getattr(exc, "hint", "") else "")
-    return errors.TASK_PIPELINE_FAILED, msg[:500], bool(exc.retryable)
+    return errors.TASK_PIPELINE_FAILED, _PATH_RE.sub("<path>", msg)[:500], bool(exc.retryable)
 
 
 class _JobService:
@@ -224,7 +239,32 @@ class StudioService(_JobService):
         self.client_factory = client_factory or self._default_client
         self.max_workers = int(self.env.get("BRANDVAULT_STUDIO_PARALLEL") or 4)  # 单任务内并发生成数
         workers = int(self.env.get("BRANDVAULT_STUDIO_WORKERS") or 1)  # 同时跑几条片（付费 + ffmpeg，默认串行）
+        # 全局花费闸门（2026-12-28 审查 B2）：按 UTC 自然日累计各任务申报的视频预算 + 排队上限。
+        # 单任务硬预算由 pipeline 台账保证；这里防的是「无限提交 / 无限调高预算」。
+        self.daily_video_tokens = int(self.env.get("BRANDVAULT_STUDIO_DAILY_VIDEO_TOKENS") or 3_000_000)
+        self.max_active = int(self.env.get("BRANDVAULT_STUDIO_MAX_ACTIVE") or 6)
+        self._quota_lock = threading.Lock()
         self._init_executor(self.run_job, workers, executor_factory, recover)
+
+    def _check_quota(self, add_tokens: int, exclude_job: str | None = None, count_active: bool = True) -> None:
+        """调用方须持有 _quota_lock。今日已申报预算 + 本次 > 日上限 → 429 E5011；排队 / 运行中达上限 → 429 E5012。"""
+        day = now_iso()[:10]
+        with closing(connect(self.store.db_path)) as c:
+            rows = c.execute(f"SELECT job_id, status, request, created_at FROM {self.store.table} "
+                             "WHERE created_at >= ? OR status IN ('queued','running')", (day,)).fetchall()
+        reserved = active = 0
+        for jid, status, request, created in rows:
+            if jid == exclude_job:
+                continue
+            if status in ("queued", "running"):
+                active += 1
+            if created >= day:
+                reserved += int(json.loads(request).get("max_video_tokens") or 0)
+        if count_active and active >= self.max_active:
+            raise errors.ApiError(429, "E5012", f"短片任务排队已满（{active} 个进行中，上限 {self.max_active}），请稍后再提交", True)
+        if reserved + add_tokens > self.daily_video_tokens:
+            raise errors.ApiError(429, "E5011", f"今日视频预算不足：已申报 {reserved:,} + 本次 {add_tokens:,} > 日上限 "
+                                                f"{self.daily_video_tokens:,} token（UTC 0 点重置；需调高请联系管理员）", False)
 
     def _default_client(self, video_model_id: str):
         from brandvault_adapters.ark import ArkClient
@@ -247,7 +287,9 @@ class StudioService(_JobService):
                 hosts = sources.allowed_hosts(self.env)
                 for u in urls:
                     sources.check_url(u, hosts)
-        return self._out(self._submit(req, check))
+            self._check_quota(req.max_video_tokens)
+        with self._quota_lock:  # 额度检查与建任务原子化，并发提交不会一起越过日上限
+            return self._out(self._submit(req, check))
 
     def resume(self, job_id: str, body: ss.StudioResume) -> ss.StudioOut:
         j = self._get(job_id)
@@ -258,10 +300,16 @@ class StudioService(_JobService):
             raise _no_key(problem)
         req = dict(j["request"])
         req["stop_after"] = body.stop_after
-        if body.max_video_tokens is not None:
-            req["max_video_tokens"] = body.max_video_tokens
-        if self.store.requeue(job_id, from_statuses=("needs_human", "failed"), request=req):
-            self._dispatch(job_id)
+        with self._quota_lock:
+            if body.max_video_tokens is not None and body.max_video_tokens > int(req["max_video_tokens"]):
+                # 按新预算整额计入（排除本任务旧申报），保守
+                self._check_quota(body.max_video_tokens, exclude_job=job_id)
+            elif self.max_active:
+                self._check_quota(0, exclude_job=job_id)
+            if body.max_video_tokens is not None:
+                req["max_video_tokens"] = body.max_video_tokens
+            if self.store.requeue(job_id, from_statuses=("needs_human", "failed"), request=req):
+                self._dispatch(job_id)
         return self.get(job_id)
 
     # ------------------------------------------------------------ 查询 / 下载
@@ -380,7 +428,7 @@ class StudioService(_JobService):
         except Exception as exc:  # noqa: BLE001
             log.exception("studio %s failed", job_id)
             self.store.update(job_id, status="failed", error_code=errors.TASK_PIPELINE_FAILED,
-                              error_message=f"内部错误（{type(exc).__name__}: {str(exc)[:200]}）", retryable=True,
+                              error_message=f"内部错误（{type(exc).__name__}），详情见服务端日志", retryable=True,
                               result=result)
 
     def _summarize(self, job_id: str, st: dict, out_dir: str) -> dict[str, Any]:

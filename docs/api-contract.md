@@ -491,3 +491,13 @@ OSS 拉取（目前本地目录模拟）、多进程 / 多副本（见 ADR-001�
 ### 12.3 部署相关环境变量
 
 `ARK_API_KEY_FILE`（推荐，只读挂载）或 `ARK_API_KEY`；`BRANDVAULT_STUDIO_ROOT`（任务工作目录 + 台账，镜像默认 `/data/studio`，**必须在持久卷上**，否则重启后续跑会重复付费）；`BRANDVAULT_STUDIO_WORKERS`（同时跑几条片，默认 1）；`BRANDVAULT_STUDIO_PARALLEL`（单条片内并发生成数，默认 4）；`BRANDVAULT_PLAN_WORKERS`（默认 2）。
+
+
+### 12.4 2026-12-28 增量（独立审查后）
+
+- `packshot_object_key` 改为可选，新增 `packshot_url`（二选一）与 `ref_urls`（与 `ref_object_keys` 合计 ≤3）。URL 主机须在 `BRANDVAULT_URL_SOURCE_HOSTS` 白名单，**提交时**校验（不在白名单 → 400 E5001），下载时再校验一次、拒绝重定向。
+- 幂等哈希中预签名 URL 只取路径（去掉查询串）。
+- 全局花费闸门：`BRANDVAULT_STUDIO_DAILY_VIDEO_TOKENS`（默认 3,000,000，按 UTC 自然日累计各任务申报的 `max_video_tokens`，超出 429 E5011，不可重试）；`BRANDVAULT_STUDIO_MAX_ACTIVE`（默认 6，queued+running 达上限 429 E5012，可重试）。resume 调高预算同样受日上限约束。
+- 有时长档位时，`max_video_tokens` 不再进入脚本缓存依赖：resume 调预算不会重写脚本 / 重出关键帧（审查 B1）。
+- `error_message` 不再带服务端文件路径或异常原文（审查应修 1）。
+- `needs_human` 的几种情形与处理见 `CALLING.md` §4.3。
